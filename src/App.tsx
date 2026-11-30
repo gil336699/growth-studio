@@ -527,7 +527,7 @@ export function App() {
   // mesh Remesh Studio prepared, sent or as its OBJ, carries its split length: an open surface is prepared at it (as
   // Remesh edge length, within 0.05–0.25 of the radius) and its flat areas aren't rebuilt. A closed shape grows with
   // Brain folds, whose Fold size sets its own split length.
-  const openUpload = (buffer: ArrayBuffer, name: string, sent?: { splitLength: number | null }) => {
+  const openUpload = (buffer: ArrayBuffer, name: string, sent?: { splitLength: number | null; name: string }) => {
     const obj = isObj(name)
     const triangles = obj ? objTriangleCount(buffer) : stlTriangleCount(buffer)
     const kind = obj ? 'OBJ' : 'STL'
@@ -536,8 +536,10 @@ export function App() {
     }
     const split = sent ? sent.splitLength : obj ? remeshStudioHeader(buffer)?.splitLength ?? null : null
     const { source: read, closed, nearlyClosed: gaps } = readUpload(buffer, name)
-    const source: GrowthStlSource = split ? { ...read, prepared: { from: 'remesh-studio', splitLength: split } } : read
-    const label = sent ? `${name.replace(/\.stl$/i, '')} from Remesh Studio` : name
+    // A sent mesh is read as an STL, but shown by its own name.
+    const named = sent ? { ...read, name: sent.name } : read
+    const source: GrowthStlSource = split ? { ...named, prepared: { from: 'remesh-studio', splitLength: split } } : named
+    const label = sent ? `${sent.name} from Remesh Studio` : name
     const count = `${(source.indices.length / 3).toLocaleString()} triangles`
     if (closed) {
       const held = startClosed(source, foldChoice)
@@ -546,7 +548,8 @@ export function App() {
       const wanted = split / source.scale, length = Math.min(0.25, Math.max(0.05, wanted))
       startOpen(source, { remeshLength: length })
       const clipped = Math.abs(length - wanted) > 1e-9
-      setNotice(`Opened ${label}: ${count}. ${clipped ? `Its split length, ${split.toFixed(1)} mm, is outside the 0.05–0.25 Growth Studio allows for this size, so it uses ${length.toFixed(3)} (${(length * source.scale).toFixed(1)} mm).` : `Remesh edge length is set to its split length, ${split.toFixed(1)} mm (${length.toFixed(3)}).`}`)
+      // Short enough for the two lines of the status.
+      setNotice(`Opened ${label}: ${count}, split length ${split.toFixed(1)} mm${clipped ? `, outside Growth Studio's range here, so ${(length * source.scale).toFixed(1)} mm` : ''}.`)
     } else {
       startOpen(source)
       if (sent) setNotice(`Opened ${label}: ${count}.`)
@@ -567,35 +570,42 @@ export function App() {
       setLoading(false)
     }
   }
+  // A mesh sent from Remesh Studio: by the address it opened this tab with, or by a message to this tab. The record
+  // is deleted as soon as it is read. It asks before replacing unsaved work, checked when the mesh arrives, and a mesh
+  // sent earlier never replaces one sent later.
   const handoff = useRef<BroadcastChannel | null>(null)
-  // A mesh sent from Remesh Studio: by the address it opened this tab with, or by a message to a tab already open.
-  // It asks before replacing unsaved work, then deletes the record.
+  const newestSent = useRef(0)
   const receive = async (id: string, wait: number) => {
-    let record
+    let r
     try {
       const found = await waitForRecord(id, wait)
       if (!found) { showImportError('The mesh sent from Remesh Studio isn’t here any more. Send it again, or export OBJ there and upload it here.'); return }
-      record = checkRecord(found)
+      void deleteRecord(id).catch(() => {})
+      r = checkRecord(found)
     } catch (error) {
       showImportError(`Couldn't open the mesh from Remesh Studio. ${error instanceof Error ? error.message : ''} Your current model is unchanged.`)
       return
     }
-    const r = record
-    guard(`Open ${r.name} from Remesh Studio?`, 'Discard and open', () => {
+    if (r.sentAt < newestSent.current) return
+    newestSent.current = r.sentAt
+    const record = r
+    guardLatest.current(`Open ${record.name} from Remesh Studio?`, 'Discard and open', () => {
+      if (record.sentAt < newestSent.current) return
       stopPlayback()
       showImportError('')
       try {
-        openUpload(recordToStl(r), `${r.name}.stl`, { splitLength: r.prepared ? r.splitLength : null })
-        handoff.current?.postMessage({ type: 'received', id: r.id, name: r.name, triangles: r.indices.length / 3 } satisfies ChannelMessage)
+        openUpload(recordToStl(record), `${record.name}.stl`, { splitLength: record.prepared ? record.splitLength : null, name: record.name })
+        handoff.current?.postMessage({ type: 'received', id: record.id, name: record.name, triangles: record.indices.length / 3 } satisfies ChannelMessage)
       } catch (error) {
-        showImportError(`Couldn't open ${r.name} from Remesh Studio. ${error instanceof Error ? error.message : ''} Your current model is unchanged.`)
+        showImportError(`Couldn't open ${record.name} from Remesh Studio. ${error instanceof Error ? error.message : ''} Your current model is unchanged.`)
       }
-      void deleteRecord(r.id).catch(() => {})
     })
   }
-  // The latest receive, for the channel's listener, which is set up once.
+  // The latest receive and guard, for the channel's listener, which is set up once, and for a mesh that arrives after
+  // a wait, when the work may have changed.
   const receiveLatest = useRef(receive)
-  useEffect(() => { receiveLatest.current = receive })
+  const guardLatest = useRef(guard)
+  useEffect(() => { receiveLatest.current = receive; guardLatest.current = guard })
   useEffect(() => {
     void pruneRecords().catch(() => {})
     const params = new URLSearchParams(location.search)
@@ -608,13 +618,20 @@ export function App() {
     if (typeof BroadcastChannel === 'undefined') return
     const channel = new BroadcastChannel(HANDOFF_CHANNEL)
     handoff.current = channel
-    const hello = () => channel.postMessage({ type: 'hello', app: 'growth-studio' } satisfies ChannelMessage)
+    // This tab's own id, so a send reaches only the tab Remesh Studio heard from.
+    const tab = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    const hello = () => channel.postMessage({ type: 'hello', app: 'growth-studio', tab } satisfies ChannelMessage)
     channel.onmessage = (e: MessageEvent<ChannelMessage>) => {
       if (e.data?.type === 'ping') hello()
-      else if (e.data?.type === 'sent') void receiveLatest.current(e.data.id, 2000)
+      else if (e.data?.type === 'sent' && e.data.to === tab) {
+        channel.postMessage({ type: 'got', id: e.data.id, tab } satisfies ChannelMessage)
+        void receiveLatest.current(e.data.id, 2000)
+      }
     }
+    const bye = () => channel.postMessage({ type: 'bye', tab } satisfies ChannelMessage)
+    addEventListener('pagehide', bye)
     hello()
-    return () => { channel.close(); handoff.current = null }
+    return () => { removeEventListener('pagehide', bye); bye(); channel.close(); handoff.current = null }
   }, [])
   const switchToDefaultDisk = () => {
     startOpen(null)
@@ -1033,7 +1050,7 @@ export function App() {
           data-tip={BRAIN_CREDIT.text}>Source</a></p>}
         {importError && <p className="hint" role="alert">{importError}</p>}
         {nearlyClosed && input && rims.length > 0 && <div className="overlap-warning" role="status">
-          <p>This STL looks almost closed: its open {rims.length === 1 ? 'edge is' : 'edges are'} short, like a hairline gap, so it grows as an open surface from {rims.length === 1 ? 'that gap' : 'those gaps'}. If it should be closed, close the {rims.length === 1 ? 'gap' : 'gaps'} in your CAD tool and upload it again.</p>
+          <p>This {isObj(input.name) ? 'OBJ' : 'STL'} looks almost closed: its open {rims.length === 1 ? 'edge is' : 'edges are'} short, like a hairline gap, so it grows as an open surface from {rims.length === 1 ? 'that gap' : 'those gaps'}. If it should be closed, close the {rims.length === 1 ? 'gap' : 'gaps'} in your CAD tool and upload it again.</p>
         </div>}
         {/* About dense uploads; a brain's triangles come from growth, which this advice can't reduce. */}
         {!input?.brain && disk.indices.length / 3 > SLOW_TRIANGLES && <div className="overlap-warning" role="status">

@@ -3,7 +3,8 @@
 //
 // - One record per send, in database gil336699-handoff, store meshes, deleted once read; records older than a day go.
 // - BroadcastChannel gil336699-handoff: Growth Studio says hello when it opens and answers a ping, so the sender knows
-//   whether one is open. If one is, the sender posts the record's id and that tab asks before replacing unsaved work.
+//   whether one is open. Each tab has its own id; the sender posts the record's id to the tab that answered last, which
+//   acknowledges it at once and asks before replacing unsaved work. A tab that closes says bye.
 //   If none is, the sender opens ../growth-studio/?from=remesh-studio&id=<id> in a new, unnamed tab, at once inside
 //   the click (Safari blocks a window opened after waiting), and the new tab waits a few seconds for the record.
 // - Arrays are stored as copies, never views into WebAssembly memory, which would store the engine's whole memory.
@@ -22,9 +23,11 @@ export type HandoffRecord = {
 }
 
 export type ChannelMessage =
-  | { type: 'hello'; app: 'growth-studio' }
+  | { type: 'hello'; app: 'growth-studio'; tab: string }
+  | { type: 'bye'; tab: string }
   | { type: 'ping'; from: 'remesh-studio' }
-  | { type: 'sent'; id: string }
+  | { type: 'sent'; id: string; to: string }
+  | { type: 'got'; id: string; tab: string }
   | { type: 'received'; id: string; name: string; triangles: number }
 
 export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
@@ -77,9 +80,15 @@ export async function waitForRecord(id: string, ms = 6000, factory: IDBFactory =
 export function checkRecord(r: unknown): HandoffRecord {
   const x = r as Partial<HandoffRecord> | null
   if (!x || x.schema !== HANDOFF_SCHEMA) throw new Error('This isn’t a mesh sent from Remesh Studio.')
-  if (typeof x.version !== 'number' || x.version > HANDOFF_VERSION) throw new Error('This mesh was sent by a newer Remesh Studio. Reload Growth Studio to update it.')
+  if (!Number.isInteger(x.version) || x.version! < 1) throw new Error('This mesh has no version this app knows.')
+  if (x.version! > HANDOFF_VERSION) throw new Error('This mesh was sent by a newer Remesh Studio. Reload this app to update it.')
   if (!(x.positions instanceof Float32Array) || !(x.indices instanceof Uint32Array) || !x.indices.length) throw new Error('The mesh sent has no triangles.')
-  return x as HandoffRecord
+  const points = x.positions.length / 3
+  if (x.positions.length % 3 || x.indices.length % 3) throw new Error('The mesh sent is cut short: its points or triangles are incomplete.')
+  if (!x.positions.every(Number.isFinite)) throw new Error('The mesh sent has points with invalid coordinates.')
+  if (x.indices.some(i => i >= points)) throw new Error('The mesh sent has triangles with missing points.')
+  if (x.splitLength !== null && !(typeof x.splitLength === 'number' && Number.isFinite(x.splitLength) && x.splitLength > 0)) throw new Error('The mesh sent has an invalid split length.')
+  return { ...x, name: typeof x.name === 'string' && x.name ? x.name : 'Mesh from Remesh Studio', prepared: x.prepared === true } as HandoffRecord
 }
 
 // A binary STL of the record, in millimetres, so the receiver can open it exactly as it opens an uploaded STL.

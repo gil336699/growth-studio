@@ -69,7 +69,7 @@ The app asks before Reset, Upload STL or OBJ, Default disk, Open project, or a m
 
 Brain folds grows a closed shape the way a brain folds. The whole surface grows over a soft core, so the extra surface buckles into folds instead of inflating the shape. It's based on Tallinen et al., "On the growth and form of cortical convolutions" (*Nature Physics*, 2016), where a gel copy of a smooth fetal brain folded in minutes.
 
-1. Choose **Built-in brain** in the Starting surface card: a smooth brain made from an MRI scan, 150 mm long. Or choose **Upload STL** and pick a closed shape of your own.
+1. Choose **Built-in brain** in the Starting surface card: a smooth brain made from an MRI scan, 150 mm long. Or choose **Upload STL or OBJ** and pick a closed shape of your own.
 2. Press **Play growth**. It folds and stops at step 420, with the folds from the Instagram reel.
 3. Scrub the timeline back to watch it unfold, or export it: **File › Export STL** writes its print solid, watertight and in millimeters.
 

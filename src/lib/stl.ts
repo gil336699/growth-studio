@@ -72,20 +72,25 @@ export function parseStl(buffer: ArrayBuffer, fileName: string): HostModel & { s
 // OBJ: points and faces only (normals and texture coordinates are ignored); polygons become fans of triangles. Like
 // STL, it has no units, so its numbers are millimetres.
 export function parseObj(text: string, fileName: string): HostModel & { sourceCenter: [number, number, number] } {
-  const points: number[] = [], corners: number[] = []
+  // Points first, then faces, since a file may list faces before their points; a tab may separate fields too.
+  const points: number[] = [], faces: number[][] = [], corners: number[] = []
   for (const raw of text.split('\n')) {
     const line = raw.trim()
-    if (line.startsWith('v ')) {
+    if (/^v\s/.test(line)) {
       const p = line.split(/\s+/)
       points.push(+p[1], +p[2], +p[3])
-    } else if (line.startsWith('f ')) {
-      const ids = line.split(/\s+/).slice(1).map(t => {
+    } else if (/^f\s/.test(line)) {
+      // Negative numbers count back from the points read so far.
+      const seen = points.length / 3
+      faces.push(line.split(/\s+/).slice(1).map(t => {
         const i = parseInt(t.split('/')[0], 10)
-        return i < 0 ? points.length / 3 + i : i - 1
-      })
-      if (ids.some(i => !(i >= 0 && i < points.length / 3))) throw new StlImportError('This OBJ has a face with a missing point.')
-      for (let k = 1; k + 1 < ids.length; k++) for (const i of [ids[0], ids[k], ids[k + 1]]) corners.push(points[3 * i], points[3 * i + 1], points[3 * i + 2])
+        return i < 0 ? seen + i : i - 1
+      }))
     }
+  }
+  for (const ids of faces) {
+    if (ids.some(i => !(i >= 0 && i < points.length / 3))) throw new StlImportError('This OBJ has a face with a missing point.')
+    for (let k = 1; k + 1 < ids.length; k++) for (const i of [ids[0], ids[k], ids[k + 1]]) corners.push(points[3 * i], points[3 * i + 1], points[3 * i + 2])
   }
   if (!corners.length) throw new StlImportError('This OBJ has no faces.')
   const geometry = new BufferGeometry()

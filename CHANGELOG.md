@@ -1,10 +1,19 @@
 # Growth Studio Changelog
 
+## 0.19.1 2026-11-30
+
+- **A mesh from Remesh Studio opens in one tab.** With two Growth Studio tabs open, both opened it; now only the tab Remesh Studio heard from does. A tab that closes says so, so Remesh Studio opens a new one instead of sending to nothing.
+- **Unsaved work is checked when the mesh arrives.** A tab opened by Send waits a few seconds for the mesh; work done meanwhile is now protected by the usual question. A mesh sent earlier never replaces one sent later, and the mesh waiting in the browser's storage is deleted as soon as it is read, even if you cancel.
+- **Sent meshes are checked** for missing points, invalid coordinates and a bad split length, and refused with a plain message.
+- The status after opening a mesh from Remesh Studio fits its two lines ("Opened Sample vase remeshed from Remesh Studio: 6,104 triangles, split length 4.0 mm."), and the model shows its own name, not ".stl".
+- OBJ files whose fields are separated by tabs, or whose faces come before their points, open.
+- The almost-closed warning says OBJ for an OBJ.
+
 ## 0.19.0 2026-11-30
 
 - **Open meshes from Remesh Studio.** Remesh Studio 0.4.0's **Send to Growth Studio** opens its mesh here without a file: in a Growth Studio tab that's already open, which asks first if there is unsaved work, or in a new tab. The status says where it came from: "Opened Sample vase remeshed from Remesh Studio: 6,104 triangles." Before, a remeshed mesh had to be exported as STL and uploaded.
 - **Prepared flat areas are left alone.** A mesh Remesh Studio remeshed keeps its flat areas as they are. Before, Growth Studio rebuilt every flat area of 8 or more faces with its own grid, which redid a remeshed vase's flat bottom and any part kept as it was designed. Its edges are still split where they are too long: 1 split on Remesh Studio's sample vase.
-- **Remesh edge length follows the split length.** On an open surface from Remesh Studio, Remesh edge length is set to the split length it was remeshed for, before the surface is prepared; if Growth Studio's range of 0.05–0.25 clips it, the status says so. A closed shape keeps Fold size's split length.
+- **Remesh edge length follows the split length.** On an open surface from Remesh Studio, Remesh edge length is set to the split length it was remeshed for, before the surface is prepared; if Growth Studio's range of 0.05–0.25 of the model's radius clips it, the status says so. A closed shape keeps Fold size's split length.
 - **Upload STL or OBJ.** OBJ files open as STL does, through the same checks. An OBJ from Remesh Studio, whose first line names its split length, opens like a mesh it sent.
 
 ## 0.18.1 2026-11-25
