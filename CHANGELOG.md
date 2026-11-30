@@ -1,5 +1,9 @@
 # Growth Studio Changelog
 
+## 0.19.2 2026-11-30
+
+- A mesh sent from Remesh Studio must carry the time it was sent, so an older send can never replace a newer one. Shared with Remesh Studio 1.0.0.
+
 ## 0.19.1 2026-11-30
 
 - **A mesh from Remesh Studio opens in one tab.** With two Growth Studio tabs open, both opened it; now only the tab Remesh Studio heard from does. A tab that closes says so, so Remesh Studio opens a new one instead of sending to nothing.

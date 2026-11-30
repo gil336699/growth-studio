@@ -87,6 +87,7 @@ export function checkRecord(r: unknown): HandoffRecord {
   if (x.positions.length % 3 || x.indices.length % 3) throw new Error('The mesh sent is cut short: its points or triangles are incomplete.')
   if (!x.positions.every(Number.isFinite)) throw new Error('The mesh sent has points with invalid coordinates.')
   if (x.indices.some(i => i >= points)) throw new Error('The mesh sent has triangles with missing points.')
+  if (!(typeof x.sentAt === 'number' && Number.isFinite(x.sentAt))) throw new Error('The mesh sent has no time it was sent.')
   if (x.splitLength !== null && !(typeof x.splitLength === 'number' && Number.isFinite(x.splitLength) && x.splitLength > 0)) throw new Error('The mesh sent has an invalid split length.')
   return { ...x, name: typeof x.name === 'string' && x.name ? x.name : 'Mesh from Remesh Studio', prepared: x.prepared === true } as HandoffRecord
 }
