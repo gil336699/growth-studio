@@ -32,7 +32,7 @@ Each push to `main` builds the app and publishes it to GitHub Pages through `.gi
 The 3D view fills the window, and the controls float above it on translucent glass, in the style of Apple's Liquid Glass. The look follows the system's light or dark appearance, and its Reduce transparency and Increase contrast settings.
 
 - **Top left.** The app name and the **?** button for shortcuts and the quick start.
-- **Left panel.** The starting surface, **Default disk**, **Built-in brain** or **Upload STL**, and any warnings about the mesh. Below it, the **Growth field** tab holds the growth layers and the **Simulation** tab holds growth rate, stopping, gravity, contact, and advanced settings.
+- **Left panel.** The starting surface, **Default disk**, **Built-in brain** or **Upload STL or OBJ**, and any warnings about the mesh. Below it, the **Growth field** tab holds the growth layers and the **Simulation** tab holds growth rate, stopping, gravity, contact, and advanced settings.
 - **Top of the 3D view.** Tools (Orbit, Paint, Erase, Smooth, Undo) on the left. Choosing a brush tool shows its size, strength, hardness, and symmetry just below. Color overlay, mesh view, ghost, and framing on the right. Choosing **Print check** shows the support angle and what it counted just below.
 - **Bottom of the 3D view.** The timeline dock: **Play growth**, **Step**, and **Reset**, the status, scrubbing, snapshots, and phases.
 - **Right panel.** **Form** shows measurements, Fold size, and stats. **Explore** has presets and variants. **File** saves, opens, and exports, and shows a dot when there are unsaved changes.
@@ -47,7 +47,7 @@ On tablets the 3D view sits on top, with both panels below it. On phones everyth
 
 ## Workflow
 
-1. **Starting surface.** Use the default disk, the built-in brain, or **Upload STL**. An STL is used as it is: open rims are detected automatically, and a closed shape grows over its whole surface with Brain folds (see [Brain folds](#brain-folds)).
+1. **Starting surface.** Use the default disk, the built-in brain, or **Upload STL or OBJ** (both in millimetres). The file is used as it is: open rims are detected automatically, and a closed shape grows over its whole surface with Brain folds (see [Brain folds](#brain-folds)). Or send a mesh from [Remesh Studio](https://gil336699.github.io/remesh-studio/) (see [From Remesh Studio](#from-remesh-studio)).
 2. **Growth layers.** Decide where growth comes from. Each layer has a strength, its own settings, and optional timing.
 3. **Brush.** Pick Paint, Erase, or Smooth above the 3D view and brush growth onto the model, even while it grows. On an uploaded STL, **Edges** shows its designed edges: click one to choose its loop, to keep it sharp or round it on the print (see [Thickness for printing](#thickness-for-printing)).
 4. **Grow.** Press **Play growth** in the timeline dock, step in batches, or run a recipe of phases. **Relax only** lets the form settle without adding growth.
@@ -55,7 +55,15 @@ On tablets the 3D view sits on top, with both panels below it. On phones everyth
 6. **Save and export.** **Save project** writes an editable `.growthstudio.json` file. **Export OBJ** or **Export STL** writes the current surface in the STL's original coordinates, unless **Center exported mesh** is checked.
 7. **Make it printable.** The surface is an open sheet. Turn on **Add thickness** under **File › Export mesh** to export a solid instead (see [Thickness for printing](#thickness-for-printing)). Choose **Print check** in the Color menu, or press P, to see what will need support (see [Print check](#print-check)).
 
-The app asks before Reset, Upload STL, Default disk, or Open project would discard unsaved work. Growth Lab disk projects also open.
+The app asks before Reset, Upload STL or OBJ, Default disk, Open project, or a mesh sent from Remesh Studio would discard unsaved work. Growth Lab disk projects also open.
+
+### From Remesh Studio
+
+[Remesh Studio](https://gil336699.github.io/remesh-studio/) cleans a CAD mesh and rebuilds its triangles evenly. Its **Send to Growth Studio** opens the mesh here without a file: in a Growth Studio tab that's already open, which asks first if there is unsaved work, or in a new tab. Its OBJ export opens the same way through Upload STL or OBJ, since its first line names its split length.
+
+- A mesh Remesh Studio remeshed is marked as prepared, so Growth Studio doesn't rebuild its flat areas with its own grid, and a flat bottom or a part kept as it is stays as it was made. Its edges are only split again where they are too long: 1 split and 2 flips on Remesh Studio's sample vase at 4 mm.
+- On an open surface, **Remesh edge length** is set to the split length it was remeshed for, divided by the model's radius. If that falls outside 0.05–0.25, the nearest is used and the status says so. A closed shape grows with Brain folds, whose Fold size sets its own split length.
+- Both apps must be on the same site, gil336699.github.io, to hand meshes over; the mesh waits in the browser's storage until it is read, at most a day.
 
 ## Brain folds
 
@@ -68,7 +76,7 @@ Brain folds grows a closed shape the way a brain folds. The whole surface grows 
 | Setting | Effect |
 | --- | --- |
 | Built-in brain | Loads the built-in brain with the reel's recipe, at the last Fold size chosen. |
-| Upload STL | A closed STL is used as it is, so thin walls and designed edges stay, and grows with the Brain folds recipe. Faces turned the wrong way are turned back, and a sealed hollow's inner wall keeps facing into the hollow. Bodies exported together that touch open as separate closed bodies, each facing outward. If the edges they share close into a loop, as around a face whose outline both meshes have in common, the STL is refused, with how to combine the bodies. An STL whose open edges are short, like a hairline gap, opens as an open surface, with a note saying how to close them. If it stands on a flat bottom, the bottom and the lowest fifth of the wall don't grow and are held still, also after Reset, so it keeps standing flat on the bed: a pen holder with 2.4 mm walls, grown 161 steps, still stood on all 55 cm² of its flat bottom. |
+| Upload STL or OBJ | A closed STL or OBJ is used as it is, so thin walls and designed edges stay, and grows with the Brain folds recipe. Faces turned the wrong way are turned back, and a sealed hollow's inner wall keeps facing into the hollow. Bodies exported together that touch open as separate closed bodies, each facing outward. If the edges they share close into a loop, as around a face whose outline both meshes have in common, the STL is refused, with how to combine the bodies. An STL whose open edges are short, like a hairline gap, opens as an open surface, with a note saying how to close them. If it stands on a flat bottom, the bottom and the lowest fifth of the wall don't grow and are held still, also after Reset, so it keeps standing flat on the bed: a pen holder with 2.4 mm walls, grown 161 steps, still stood on all 55 cm² of its flat bottom. |
 | Fold size (Form) | **Fine**, **Medium** or **Broad**: more, smaller folds, or fewer, wider ones. Medium is the reel. It shows whenever something grows over the whole surface. It changes only the split length, so at any time growth carries on at the new size, from where it is. The lengths scale to the shape's size, so a size gives folds of the same size compared with any shape. Only the built-in brain, before it grows, is swapped for the brain meshed at that size. If growth had stopped at Stop at, the stop moves 140 steps on. |
 
 The recipe sets everything else, and each setting can still be changed. **Brain folds** under Explore › Presets applies it to any shape, at the chosen Fold size, and holds a flat bottom still the same way.
@@ -241,7 +249,7 @@ npm run build
 - `src/lib/diskSession.ts`: the page's handle on the model. The model moves into `src/physics/simulation.worker.ts` on the first Play, and the page keeps a mirror for the view
 - `src/components/`: the viewport, layers, timeline, and variant panels
 - `src/physics/`: the growing surface, growth layers, contact, bending, remeshing, and Voronoi views
-- `src/lib/`: STL import, project files, export, thickness for printing (`thicken.ts`), presets, readouts, and symmetry
+- `src/lib/`: STL and OBJ import, the handoff from Remesh Studio (`handoff.ts`, the same file as in Remesh Studio), project files, export, thickness for printing (`thicken.ts`), presets, readouts, and symmetry
 - `src/lib/printSolid.ts`: the print solid for the File tab's settings and the Edges tool's loops, from `sheetSolid.ts` (a sheet smoothed by `smoothSheet.ts`, rounded by `roundEdges.ts` and given its wall by `thicken.ts`) or `closedSolid.ts` (a closed shape's). `usePrintSolid.ts` has it made in `printSolid.worker.ts`, or on the page where the worker can't start, and `solidCheck.worker.ts` checks that it's closed and where it crosses itself
 - `src/lib/printCheck.ts`: the print check (what needs support, what sits on the bed, and low points), counted for the view by `usePrintCheck.ts` and colored by `src/components/printShader.ts`
 - `src/lib/brain.ts` and `src/assets/brain/`: the Brain folds recipe, Fold size, and the built-in brain at three fold sizes. `src/lib/upload.ts` reads an STL as it is and checks a closed one with `meshCheck.ts`; `closedSolid.ts` and `cutFlat.ts` make a closed shape's print solid. The design is in [docs/brain-mode.md](docs/brain-mode.md)

@@ -98,7 +98,7 @@ export type DiskLiveState = { snapshot: DiskSnapshot; live: DiskLive }
 
 export type GrowingDisk = ReturnType<typeof createGrowingDisk>
 
-export function createGrowingDisk(input?: { positions: Float32Array; indices: Uint32Array }, startingEdgeLength = DISK_DEFAULTS.remeshLength,
+export function createGrowingDisk(input?: { positions: Float32Array; indices: Uint32Array; prepared?: unknown }, startingEdgeLength = DISK_DEFAULTS.remeshLength,
   snapshot?: DiskSnapshot, live?: DiskLive) {
   const rings = 12
   let rest = snapshot ? [...snapshot.rest] : input ? Array.from(input.positions) : [0, 0, 0]
@@ -312,7 +312,8 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
   let preparationFlips = snapshot?.preparationFlips ?? 0
   let preparationPatches = snapshot?.preparationPatches ?? 0
   if (input && !snapshot) {
-    const remeshed = remeshPlanarPatches(referencePositions, indices, startingEdgeLength)
+    // A mesh Remesh Studio prepared keeps its flat areas: they are already even, and may be kept as designed.
+    const remeshed = input.prepared ? { patches: 0, indices, positions } : remeshPlanarPatches(referencePositions, indices, startingEdgeLength)
     preparationPatches = remeshed.patches
     if (preparationPatches) {
       indices = remeshed.indices

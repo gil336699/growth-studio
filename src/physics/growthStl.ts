@@ -1,6 +1,6 @@
 import { BufferGeometry } from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { parseStl } from '../lib/stl'
+import { parseMeshFile } from '../lib/stl'
 
 // The built-in brain, meshed at a fold size. Projects from before 0.16.0 also gave it to uploads that brain mode rebuilt;
 // those open as ordinary closed shapes, and smoothing was only for them.
@@ -13,10 +13,13 @@ export type GrowthStlSource = {
   positions: Float32Array<ArrayBuffer>
   indices: Uint32Array<ArrayBuffer>
   brain?: BrainInfo
+  // A mesh Remesh Studio prepared: its triangles are already even at splitLength (mm), so Growth Studio doesn't
+  // rebuild its flat areas.
+  prepared?: { from: 'remesh-studio'; splitLength: number }
 }
 
 export function readGrowthStl(buffer: ArrayBuffer, name: string): GrowthStlSource {
-  const model = parseStl(buffer, name)
+  const model = parseMeshFile(buffer, name)
   const source = new BufferGeometry()
   try {
     source.setAttribute('position', model.geometry.getAttribute('position').clone())

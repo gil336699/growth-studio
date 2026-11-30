@@ -1,5 +1,12 @@
 # Growth Studio Changelog
 
+## 0.19.0 2026-11-30
+
+- **Open meshes from Remesh Studio.** Remesh Studio 0.4.0's **Send to Growth Studio** opens its mesh here without a file: in a Growth Studio tab that's already open, which asks first if there is unsaved work, or in a new tab. The status says where it came from: "Opened Sample vase remeshed from Remesh Studio: 6,104 triangles." Before, a remeshed mesh had to be exported as STL and uploaded.
+- **Prepared flat areas are left alone.** A mesh Remesh Studio remeshed keeps its flat areas as they are. Before, Growth Studio rebuilt every flat area of 8 or more faces with its own grid, which redid a remeshed vase's flat bottom and any part kept as it was designed. Its edges are still split where they are too long: 1 split on Remesh Studio's sample vase.
+- **Remesh edge length follows the split length.** On an open surface from Remesh Studio, Remesh edge length is set to the split length it was remeshed for, before the surface is prepared; if Growth Studio's range of 0.05–0.25 clips it, the status says so. A closed shape keeps Fold size's split length.
+- **Upload STL or OBJ.** OBJ files open as STL does, through the same checks. An OBJ from Remesh Studio, whose first line names its split length, opens like a mesh it sent.
+
 ## 0.18.1 2026-11-25
 
 - **The page stays responsive while the print solid is made.** The print solid, with its smoothing, its rounds and the checks each round makes, and its wall or flat base, is now made in a background worker, so the 3D view, orbiting and the other controls keep working meanwhile. Before, it was made on the page when growth paused. In Chrome, on a finely meshed vase base, 60 mm across and 98,000 triangles, with Light smoothing, a 1.2 mm wall and a 2 mm round on its bottom loop, each change to the round froze the page for about 1.8 s. A click on a tab or another control during it made the print start over, about 3.5 s in all, and ten quick steps of the Radius slider, 60 ms apart, froze it twice, 3.4 s in all. Now the page pauses only to draw the new print, for under 0.1 s, and a click is answered at once. The round shows about 2.0 s after a change, 0.2 s later than 0.18.0 showed it when nothing else was touched, since a print waits 0.1 s for further changes before it starts. After ten quick steps it shows 2.6 s after the first. The print is the same, bit for bit, and so is the STL Export writes.

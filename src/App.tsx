@@ -28,7 +28,8 @@ import { SHARP_ANGLE_RANGE, sharpEdges, SMOOTH_MAX_TRIANGLES, smoothPassesFor, u
 import { createGrowingDisk, DISK_DEFAULTS, diskGravityDirection, NO_LIMIT_VERTICES, type BrushMode, type DiskSnapshot, type StrokePoint } from './physics/growingDisk'
 import type { GrowthLayer, Vec3 } from './physics/growthLayers'
 import { growthExportPositions, type GrowthStlSource } from './physics/growthStl'
-import { MAX_TRIANGLES, SLOW_TRIANGLES, stlTriangleCount } from './lib/stl'
+import { isObj, MAX_TRIANGLES, objTriangleCount, remeshStudioHeader, SLOW_TRIANGLES, stlTriangleCount } from './lib/stl'
+import { checkRecord, deleteRecord, HANDOFF_CHANNEL, pruneRecords, recordToStl, waitForRecord, type ChannelMessage } from './lib/handoff'
 import {
   boundingRadius, BRAIN_CONTINUE, BRAIN_CREDIT, BRAIN_RADIUS, BRAIN_START_EDGE, BRAIN_STOP, brainErase, brainLayers, brainMechanics, FOLD_ORDER, FOLD_SIZES,
   flatBottomErase, foldLength, foldMechanics, foldSizeOf, loadBuiltInBrain, MAX_BUDGET_SCALE, type FoldSize,
@@ -469,10 +470,10 @@ export function App() {
   // An open surface, the default disk or an upload, grows from its rims. Coming from a closed shape, the settings go back
   // to the sheet's defaults, since the Brain folds recipe's core and stiff sheet don't suit a sheet. Otherwise they stay,
   // to reuse on a new file.
-  const startOpen = (source: GrowthStlSource | null) => {
+  const startOpen = (source: GrowthStlSource | null, override: Partial<Mechanics> = {}) => {
     stopPlayback()
     const fromClosed = closedShape
-    const settings = fromClosed ? DISK_DEFAULTS : mechanics
+    const settings = { ...(fromClosed ? DISK_DEFAULTS : mechanics), ...override }
     const fresh = freshSurface(source, null, settings)
     setInput(source)
     setMechanics(settings)
@@ -522,22 +523,42 @@ export function App() {
     return settings.holdStill > 0
   }
   const HELD = 'Its flat bottom and the lowest fifth of the wall don\'t grow and are held still, so it keeps standing flat on the bed.'
+  // An uploaded STL or OBJ, or a mesh sent from Remesh Studio (given as a binary STL), all through the same checks. A
+  // mesh Remesh Studio prepared, sent or as its OBJ, carries its split length: an open surface is prepared at it (as
+  // Remesh edge length, within 0.05–0.25 of the radius) and its flat areas aren't rebuilt. A closed shape grows with
+  // Brain folds, whose Fold size sets its own split length.
+  const openUpload = (buffer: ArrayBuffer, name: string, sent?: { splitLength: number | null }) => {
+    const obj = isObj(name)
+    const triangles = obj ? objTriangleCount(buffer) : stlTriangleCount(buffer)
+    const kind = obj ? 'OBJ' : 'STL'
+    if (triangles > MAX_TRIANGLES) {
+      throw new Error(`This ${sent ? 'mesh' : kind} has about ${triangles.toLocaleString()} triangles, more than Growth Studio can prepare (${MAX_TRIANGLES.toLocaleString()}). ${sent ? 'Remesh it at a larger Triangle size' : "Reduce it in your CAD tool, for example Fusion's Mesh › Reduce,"} to under ${SLOW_TRIANGLES.toLocaleString()} for interactive growth.`)
+    }
+    const split = sent ? sent.splitLength : obj ? remeshStudioHeader(buffer)?.splitLength ?? null : null
+    const { source: read, closed, nearlyClosed: gaps } = readUpload(buffer, name)
+    const source: GrowthStlSource = split ? { ...read, prepared: { from: 'remesh-studio', splitLength: split } } : read
+    const label = sent ? `${name.replace(/\.stl$/i, '')} from Remesh Studio` : name
+    const count = `${(source.indices.length / 3).toLocaleString()} triangles`
+    if (closed) {
+      const held = startClosed(source, foldChoice)
+      setNotice(`Opened ${label} as a closed shape with Brain folds: ${count}.${held ? ` ${HELD}` : ''}${split ? ' Fold size sets its split length.' : ''} Press Play growth.`)
+    } else if (split) {
+      const wanted = split / source.scale, length = Math.min(0.25, Math.max(0.05, wanted))
+      startOpen(source, { remeshLength: length })
+      const clipped = Math.abs(length - wanted) > 1e-9
+      setNotice(`Opened ${label}: ${count}. ${clipped ? `Its split length, ${split.toFixed(1)} mm, is outside the 0.05–0.25 Growth Studio allows for this size, so it uses ${length.toFixed(3)} (${(length * source.scale).toFixed(1)} mm).` : `Remesh edge length is set to its split length, ${split.toFixed(1)} mm (${length.toFixed(3)}).`}`)
+    } else {
+      startOpen(source)
+      if (sent) setNotice(`Opened ${label}: ${count}.`)
+    }
+    setNearlyClosed(gaps)
+  }
   const importStl = async (file: File) => {
     stopPlayback()
     setLoading(true)
     showImportError('')
     try {
-      const buffer = await file.arrayBuffer()
-      const triangles = stlTriangleCount(buffer)
-      if (triangles > MAX_TRIANGLES) {
-        throw new Error(`This STL has about ${triangles.toLocaleString()} triangles, more than Growth Studio can prepare (${MAX_TRIANGLES.toLocaleString()}). Reduce it in your CAD tool, for example Fusion's Mesh › Reduce, to under ${SLOW_TRIANGLES.toLocaleString()} for interactive growth.`)
-      }
-      const { source, closed, nearlyClosed: gaps } = readUpload(buffer, file.name)
-      if (closed) {
-        const held = startClosed(source, foldChoice)
-        setNotice(`Opened ${file.name} as a closed shape with Brain folds.${held ? ` ${HELD}` : ''} Press Play growth.`)
-      } else startOpen(source)
-      setNearlyClosed(gaps)
+      openUpload(await file.arrayBuffer(), file.name)
     } catch (error) {
       // Name the file and say nothing was lost, since the previous model stays loaded.
       const reason = error instanceof Error ? error.message : 'It could not be prepared.'
@@ -546,6 +567,55 @@ export function App() {
       setLoading(false)
     }
   }
+  const handoff = useRef<BroadcastChannel | null>(null)
+  // A mesh sent from Remesh Studio: by the address it opened this tab with, or by a message to a tab already open.
+  // It asks before replacing unsaved work, then deletes the record.
+  const receive = async (id: string, wait: number) => {
+    let record
+    try {
+      const found = await waitForRecord(id, wait)
+      if (!found) { showImportError('The mesh sent from Remesh Studio isn’t here any more. Send it again, or export OBJ there and upload it here.'); return }
+      record = checkRecord(found)
+    } catch (error) {
+      showImportError(`Couldn't open the mesh from Remesh Studio. ${error instanceof Error ? error.message : ''} Your current model is unchanged.`)
+      return
+    }
+    const r = record
+    guard(`Open ${r.name} from Remesh Studio?`, 'Discard and open', () => {
+      stopPlayback()
+      showImportError('')
+      try {
+        openUpload(recordToStl(r), `${r.name}.stl`, { splitLength: r.prepared ? r.splitLength : null })
+        handoff.current?.postMessage({ type: 'received', id: r.id, name: r.name, triangles: r.indices.length / 3 } satisfies ChannelMessage)
+      } catch (error) {
+        showImportError(`Couldn't open ${r.name} from Remesh Studio. ${error instanceof Error ? error.message : ''} Your current model is unchanged.`)
+      }
+      void deleteRecord(r.id).catch(() => {})
+    })
+  }
+  // The latest receive, for the channel's listener, which is set up once.
+  const receiveLatest = useRef(receive)
+  useEffect(() => { receiveLatest.current = receive })
+  useEffect(() => {
+    void pruneRecords().catch(() => {})
+    const params = new URLSearchParams(location.search)
+    const id = params.get('id')
+    if (params.get('from') === 'remesh-studio' && id) {
+      // Drop the address's handoff part, so a reload doesn't look for it again.
+      history.replaceState(null, '', location.pathname)
+      void receiveLatest.current(id, 6000)
+    }
+    if (typeof BroadcastChannel === 'undefined') return
+    const channel = new BroadcastChannel(HANDOFF_CHANNEL)
+    handoff.current = channel
+    const hello = () => channel.postMessage({ type: 'hello', app: 'growth-studio' } satisfies ChannelMessage)
+    channel.onmessage = (e: MessageEvent<ChannelMessage>) => {
+      if (e.data?.type === 'ping') hello()
+      else if (e.data?.type === 'sent') void receiveLatest.current(e.data.id, 2000)
+    }
+    hello()
+    return () => { channel.close(); handoff.current = null }
+  }, [])
   const switchToDefaultDisk = () => {
     startOpen(null)
     setNearlyClosed(false)
@@ -944,7 +1014,7 @@ export function App() {
           {closedShape ? `Closed · ${(input!.indices.length / 3).toLocaleString()} triangles`
             : <>{rims.length} open {rims.length === 1 ? 'rim' : 'rims'}{input ? ` · ${(input.indices.length / 3).toLocaleString()} triangles` : ' · flat sheet'}</>}
         </p>
-        <input ref={inputRef} type="file" accept=".stl,model/stl" hidden aria-label="Choose an STL file" onChange={event => {
+        <input ref={inputRef} type="file" accept=".stl,.obj,model/stl,model/obj" hidden aria-label="Choose an STL or OBJ file" onChange={event => {
           const file = event.currentTarget.files?.[0]
           event.currentTarget.value = ''
           if (file) void importStl(file)
@@ -956,8 +1026,8 @@ export function App() {
             onClick={() => guard('Load the built-in brain?', 'Discard and load', () => void loadBrain(foldChoice))}>Built-in brain</button>
         </div>
         <div className="button-row one start-row">
-          <button type="button" disabled={loading} data-tip="Load an STL, used as it is. An open surface, such as a vase, grows from its rims. A closed shape grows over its whole surface, like a brain, and keeps its walls and edges."
-            onClick={() => guard('Load a new STL?', 'Discard and choose STL', () => inputRef.current?.click())}>{loading ? 'Preparing…' : 'Upload STL'}</button>
+          <button type="button" disabled={loading} data-tip="Load an STL or OBJ in millimetres, used as it is. An open surface, such as a vase, grows from its rims. A closed shape grows over its whole surface, like a brain, and keeps its walls and edges. An OBJ from Remesh Studio keeps its even triangles and split length."
+            onClick={() => guard('Load a new STL or OBJ?', 'Discard and choose a file', () => inputRef.current?.click())}>{loading ? 'Preparing…' : 'Upload STL or OBJ'}</button>
         </div>
         {input?.brain?.builtin && <p className="hint credit">{BRAIN_CREDIT.short}. <a href={BRAIN_CREDIT.url} target="_blank" rel="noreferrer"
           data-tip={BRAIN_CREDIT.text}>Source</a></p>}

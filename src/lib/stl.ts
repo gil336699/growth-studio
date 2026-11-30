@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, Sphere, Vector3 } from 'three'
+import { Box3, BufferAttribute, BufferGeometry, Float32BufferAttribute, Sphere, Vector3 } from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import type { HostModel } from '../types'
@@ -67,6 +67,59 @@ export function parseStl(buffer: ArrayBuffer, fileName: string): HostModel & { s
     if (error instanceof StlImportError) throw error
     throw new StlImportError('It could not be read as an STL mesh.')
   }
+}
+
+// OBJ: points and faces only (normals and texture coordinates are ignored); polygons become fans of triangles. Like
+// STL, it has no units, so its numbers are millimetres.
+export function parseObj(text: string, fileName: string): HostModel & { sourceCenter: [number, number, number] } {
+  const points: number[] = [], corners: number[] = []
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (line.startsWith('v ')) {
+      const p = line.split(/\s+/)
+      points.push(+p[1], +p[2], +p[3])
+    } else if (line.startsWith('f ')) {
+      const ids = line.split(/\s+/).slice(1).map(t => {
+        const i = parseInt(t.split('/')[0], 10)
+        return i < 0 ? points.length / 3 + i : i - 1
+      })
+      if (ids.some(i => !(i >= 0 && i < points.length / 3))) throw new StlImportError('This OBJ has a face with a missing point.')
+      for (let k = 1; k + 1 < ids.length; k++) for (const i of [ids[0], ids[k], ids[k + 1]]) corners.push(points[3 * i], points[3 * i + 1], points[3 * i + 2])
+    }
+  }
+  if (!corners.length) throw new StlImportError('This OBJ has no faces.')
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(corners, 3))
+  try { return prepareGeometry(geometry, fileName) } finally { geometry.dispose() }
+}
+
+export const isObj = (name: string) => /\.obj$/i.test(name)
+
+// STL or OBJ, by the file's name.
+export function parseMeshFile(buffer: ArrayBuffer, fileName: string) {
+  if (!isObj(fileName)) return parseStl(buffer, fileName)
+  try {
+    return parseObj(new TextDecoder().decode(buffer), fileName)
+  } catch (error) {
+    if (error instanceof StlImportError) throw error
+    throw new StlImportError('It could not be read as an OBJ mesh.')
+  }
+}
+
+// Remesh Studio's OBJ starts "# Remesh Studio 0.4.0, split length 4.00 mm": a mesh it prepared, with the split length
+// it was made for. null for any other file.
+export function remeshStudioHeader(buffer: ArrayBuffer): { version: string; splitLength: number } | null {
+  const head = new TextDecoder().decode(buffer.slice(0, 200)).split('\n')[0]
+  const m = /^# Remesh Studio (\S+), split length ([0-9.]+) mm/.exec(head)
+  return m ? { version: m[1], splitLength: +m[2] } : null
+}
+
+// Triangles in an OBJ, counted from its face lines (a polygon with n corners is n − 2 triangles).
+export function objTriangleCount(buffer: ArrayBuffer) {
+  const text = new TextDecoder().decode(buffer)
+  let count = 0
+  for (const m of text.matchAll(/^f\s+(.+)$/gm)) count += Math.max(0, m[1].trim().split(/\s+/).length - 2)
+  return count
 }
 
 export function formatDimension(value: number): string {
