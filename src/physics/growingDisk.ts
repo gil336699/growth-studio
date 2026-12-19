@@ -1,4 +1,5 @@
 import { createFlatShellBending } from './flatShellBending'
+import { independentOrder } from './independentOrder'
 import { CONTACT_DEFAULTS, createDiskSelfContact } from './diskSelfContact'
 import { remeshPlanarPatches } from './remeshPlanarPatches'
 import { balanceSurfaceTriangles } from './balanceSurfaceTriangles'
@@ -158,7 +159,12 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
   let rims: { id: number; vertices: number[]; edges: number[]; height: number }[] = []
   let bend = createFlatShellBending(indices, input ? Float32Array.from(rest) : undefined)
   type Adjacent = { offset: number; u: number; v: number; other: number }
-  const links = new Map<string, { a: number; b: number; length: number; weight: number; adjacent: Adjacent[] }>()
+  const links = new Map<number, { a: number; b: number; length: number; weight: number; adjacent: Adjacent[] }>()
+  // The links again as flat arrays for the solver's inner loop: both ends' coordinate offsets, the rest length and the
+  // field weight.
+  let linkEnds = new Int32Array(0), linkLengths = new Float64Array(0), linkWeights = new Float64Array(0)
+  // Where each link of the map sits in those arrays.
+  let linkSlots = new Int32Array(0)
   function rebuildLinks() {
     const count = rest.length / 3
     if (field.length !== count) field = new Float32Array(count)
@@ -167,7 +173,7 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
     for (let i = 0; i < indices.length; i += 3) {
     for (let j = 0; j < 3; j++) {
       const a = indices[i + j], b = indices[i + (j + 1) % 3]
-      const key = a < b ? `${a}:${b}` : `${b}:${a}`
+      const key = a < b ? a * count + b : b * count + a
       const face = { offset: i, u: a, v: b, other: indices[i + (j + 2) % 3] }
       const existing = links.get(key)
       if (existing) { existing.adjacent.push(face); continue }
@@ -176,6 +182,23 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
       links.set(key, { a: a * 3, b: b * 3, length: Math.hypot(rest[a * 3] - rest[b * 3], rest[a * 3 + 1] - rest[b * 3 + 1], rest[a * 3 + 2] - rest[b * 3 + 2]), weight: 0, adjacent: [face] })
     }
   }
+    // Links sharing no end are independent, so they're grouped where the processor can overlap them; each still
+    // follows every earlier link it shares an end with, which gives the same numbers as the map's order.
+    const ends: number[] = []
+    for (const { a, b } of links.values()) ends.push(a / 3, b / 3)
+    const order = independentOrder(ends, 2, count)
+    const listed = [...links.values()]
+    linkEnds = new Int32Array(links.size * 2)
+    linkLengths = new Float64Array(links.size)
+    linkWeights = new Float64Array(links.size)
+    linkSlots = new Int32Array(links.size)
+    for (let k = 0; k < order.length; k++) {
+      const { a, b, length } = listed[order[k]]
+      linkEnds[k * 2] = a
+      linkEnds[k * 2 + 1] = b
+      linkLengths[k] = length
+      linkSlots[order[k]] = k
+    }
     refreshSpatial()
     refreshField()
   }
@@ -189,7 +212,8 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
   function refreshField() {
     combineField(field, layers, spatial, paint, clock)
     fieldActive = field.some(weight => weight > 0)
-    for (const edge of links.values()) edge.weight = (field[edge.a / 3] + field[edge.b / 3]) / 2
+    let k = 0
+    for (const edge of links.values()) linkWeights[linkSlots[k++]] = edge.weight = (field[edge.a / 3] + field[edge.b / 3]) / 2
     fieldRevision++
   }
   rebuildLinks()
@@ -678,7 +702,8 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
         }
       }
       for (let pass = 0; pass < 5; pass++) {
-        for (const { a, b, length, weight } of links.values()) {
+        for (let k = 0, count = linkLengths.length; k < count; k++) {
+          const a = linkEnds[k * 2], b = linkEnds[k * 2 + 1], length = linkLengths[k], weight = linkWeights[k]
           const x = positions[b] - positions[a], y = positions[b + 1] - positions[a + 1], z = positions[b + 2] - positions[a + 2]
           const distance = Math.sqrt(x * x + y * y + z * z)
           if (distance < 1e-8) continue
@@ -703,7 +728,7 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
           + Math.abs(positions[p + 2] - accepted[p + 2]) > 1e-6 ? 1 : 0
       }
       lastContactCorrections = intersects.repel(accepted, contactSettings(), touched, active)
-      let overlaps = intersects(lastContactCorrections > 0)
+      let overlaps = intersects()
       // Backtrack displacement and target growth together when contact is detected.
       for (let retry = 0; overlaps && retry < 6; retry++) {
         for (let i = 0; i < positions.length; i++) positions[i] = (positions[i] + accepted[i]) / 2

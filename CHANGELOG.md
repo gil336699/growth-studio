@@ -1,5 +1,18 @@
 # Growth Studio Changelog
 
+## 0.20.0 2026-12-19
+
+- **Growth runs about 3.4 times as fast, and grows exactly the same shapes.** In Chrome the built-in brain grows its 420 steps in 27 s instead of 93 s, and in 40 s instead of 158 s with Fine folds, and each exported STL is the same file, byte for byte. Across nine models, from the default disk to the brain, the physics takes 66 s where it took 225 s: 2.6 times as fast on the default disk, 3.4 on the weave vase, 3.5 on a pot, and 3.9 on the brain (in Node on an M1 Max; README › Speed). Each model grows as it did in 0.19.2, bit for bit, so a project saved in 0.19.2 carries on the same.
+- **Slow models gain the most.** In the app, a model grows at most one step each 40 ms at Playback speed 1, so you can watch it, and small meshes already ran that fast: Bloom on the weave vase runs 23 steps a second up to about 2,400 vertices, as before. Models whose steps take longer, such as the brain, now grow 3 to 4 times as fast. With No limit, Bloom still runs 20 to 23 steps a second at 6,084 vertices, where 0.19.2 had slowed to 11. Raising Playback speed under Simulation › Advanced now pays off on small meshes too: at 3, Bloom runs 62 steps a second below 1,600 vertices and 43 around 2,000, where 0.19.2 ran about 23, since each update stops adding steps after 12 ms and 0.19.2's steps took longer than that.
+- **How.** Most of a step goes to keeping the surface from passing through itself: for every point and edge, finding the nearest part of the surface within reach, and checking that no two faces cross.
+  - The faces sit in small groups in a tree. Each group now keeps a list of the groups near it, made once a step and shared by the three searches, instead of each search walking down the tree from its top. When only a few points move, the lists are patched, and only the boxes around those points are updated.
+  - Before an edge's exact distance is measured, a quick lower bound, taken along the line between the two edges' midpoints, rules out most edges farther than the closest found so far.
+  - Before the full crossing test, a quick test of which side of each face's plane the other face's corners lie on rules out most pairs.
+  - Where the old searches kept the first of two equally close faces or edges they met, the new ones keep the same one.
+  - Stretching and bending visit springs and hinges in an order the processor can overlap, while each still comes after every earlier one it shares a point with, so every number comes out the same.
+  - A model that has blown up, with a point that is no number (NaN) or at infinity, is checked by 0.19.2's own code, so even that comes out the same.
+- Tests run the 0.19.2 code beside the new code and compare every number: crumpled sheets, exact ties, points with no number (NaN) or at infinity, moved points, faces that touch to within 10^-15, a corner beside a sliver face, a wider Repel distance, and 600 single pairs of faces. The nine models, grown in full, match 0.19.2 at every 100th step.
+
 ## 0.19.2 2026-11-30
 
 - A mesh sent from Remesh Studio must carry the time it was sent, so an older send can never replace a newer one. Shared with Remesh Studio 1.0.0.

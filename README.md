@@ -212,10 +212,29 @@ With a core, each solver pass also pulls every point a little toward its place o
 
 This is a position-based design model. It is not a validated thin-shell or biological simulation.
 
+### Speed
+
+Most of a step goes to keeping the surface from passing through itself: for every point and edge, finding the nearest part of the surface within reach, and checking that no two faces cross. The faces sit in small groups in a tree. Each group keeps a list of the groups near it, made once a step and shared by the three searches, and patched when only a few points have moved, so a search reads a short list instead of walking down the tree. Before an exact test, a quick bound rules out edges farther than the closest found so far, and a quick test of which side of each face's plane the other face lies on rules out most pairs. Ties go to the face or edge the old search met first, and stretching and bending still move every point in the same order where it matters, so 0.20.0 grows the same shapes as 0.19.2, bit for bit, in under a third of the time.
+
+| Model | Steps | 0.19.2 | 0.20.0 | Faster |
+| --- | ---: | ---: | ---: | ---: |
+| Default disk | 800 | 5.5 s | 2.1 s | 2.6× |
+| Weave vase | 1,600 | 27.5 s | 8.1 s | 3.4× |
+| Weave vase, Lettuce | 900 | 10.5 s | 3.1 s | 3.4× |
+| Weave vase, Coral | 700 | 8.0 s | 2.2 s | 3.6× |
+| Weave vase, Collar | 700 | 4.3 s | 1.6 s | 2.6× |
+| Weave vase, Bloom | 600 | 6.6 s | 1.9 s | 3.5× |
+| Pot, grown in a band | 300 | 35.7 s | 10.3 s | 3.5× |
+| Built-in brain | 420 | 78.8 s | 20.3 s | 3.9× |
+| Keychain tag, Brain folds | 300 | 48.2 s | 16.2 s | 3.0× |
+| All nine | | 225.0 s | 66.0 s | 3.4× |
+
+The physics alone, in Node on an M1 Max, the best of three runs each, with each ratio taken from the unrounded times. Every model matched 0.19.2 at every 100th step, in every run. In Chrome the built-in brain grows in about 27 s instead of 93 s, and in 40 s instead of 158 s with Fine folds, and exports the same STL, byte for byte.
+
 ## Known limits
 
-- Each step takes longer as the vertex count rises. On the weave vase the physics takes about 12 ms a step at 1,200 vertices and about 39 ms at 3,500. Growth runs in a background worker, so the view, orbiting, and the controls stay smooth while steps slow down: Chrome draws about 54 frames per second on a closed pot whose steps take about 100 ms. The shape itself updates only as fast as the steps finish.
-- With **No limit**, steps keep getting slower as the mesh refines. Bloom on the weave vase ran 23 steps a second at 2,074 vertices, where the default limit stops it, and 12 a second at 6,084 vertices four minutes later.
+- Each step takes longer as the vertex count rises. On the weave vase the physics takes about 3 ms a step at 1,200 vertices and about 11 ms at 3,500. Growth runs in a background worker, so the view, orbiting, and the controls stay smooth while steps slow down: headless Chrome kept drawing 60 frames per second while Fine folds grew the built-in brain to 49,180 triangles, with steps of about 95 ms on average. The shape itself updates only as fast as the steps finish.
+- With **No limit**, steps keep getting slower as the mesh refines. Bloom on the weave vase runs about 23 steps a second, as fast as Playback speed 1 goes, up to the default limit of 2,074 vertices, and still 20 to 23 a second at 6,084 vertices, five and a half minutes in. A higher Playback speed adds more steps to each update until 12 ms have passed: at 3, Bloom runs 62 steps a second below 1,600 vertices and 43 around 2,000.
 - Stop takes effect after the step in progress, which on a dense mesh can take a few hundred milliseconds. The status reads Stopping… until then.
 - Opening a very large STL still pauses the page while the surface is prepared, about 6 seconds for 181,000 triangles.
 - Very dense growth, such as compounding beyond about 15 times the original size, blocks more steps and slows to a few steps per second.
@@ -223,7 +242,7 @@ This is a position-based design model. It is not a validated thin-shell or biolo
 - The print check counts faces on the mesh. It doesn't know your slicer's settings: a slicer skips very small overhangs, bridges short gaps, and adds supports only when they're switched on, so its result can differ a little. Turn on Add thickness to check the solid with its rims rather than the sheet.
 - The wall has one thickness everywhere; it cannot yet vary across the model.
 - Browsers may slow work in hidden tabs, so growth can slow down while the tab is hidden. The view catches up when you return.
-- The built-in brain grows its 420 steps in about a minute and a half in Chrome (89 s on an M1 Max, 4.7 steps a second), ending at 16,508 points. Fine folds start from 9,564 points instead of 6,288 and take about 2½ minutes (161 s), ending at 24,592 points.
+- The built-in brain grows its 420 steps in about 27 s in Chrome on an M1 Max (15.7 steps a second; 0.19.2 took 93 s), ending at 16,508 points. Fine folds start from 9,564 points instead of 6,288 and take about 40 s (0.19.2 took 158 s), ending at 24,592 points.
 - On a closed shape with thin walls, such as a pen holder, a wall's two faces fold separately, kept apart by Repel distance, so check its thickness after growth.
 - Rounds work on loops that close all the way round. A loop that ends at corners, such as one edge of a box, can be kept sharp but not rounded, since a round can't yet blend into a corner.
 - On a coarse CAD mesh, a round along a very tight curve, such as the end of a narrow raised letter, may be left sharp: try a smaller radius. Smoothing changes the faces there, which can help or not.
@@ -248,7 +267,7 @@ npm run build
 - `src/App.tsx`: the workspace, timeline, and project files
 - `src/lib/diskSession.ts`: the page's handle on the model. The model moves into `src/physics/simulation.worker.ts` on the first Play, and the page keeps a mirror for the view
 - `src/components/`: the viewport, layers, timeline, and variant panels
-- `src/physics/`: the growing surface, growth layers, contact, bending, remeshing, and Voronoi views
+- `src/physics/`: the growing surface, growth layers, contact, bending, remeshing, and Voronoi views. `src/physics/reference/` keeps 0.19.2's contact and bending code, used only by the tests that check the faster code gives the same numbers
 - `src/lib/`: STL and OBJ import, the handoff from Remesh Studio (`handoff.ts`, the same file as in Remesh Studio), project files, export, thickness for printing (`thicken.ts`), presets, readouts, and symmetry
 - `src/lib/printSolid.ts`: the print solid for the File tab's settings and the Edges tool's loops, from `sheetSolid.ts` (a sheet smoothed by `smoothSheet.ts`, rounded by `roundEdges.ts` and given its wall by `thicken.ts`) or `closedSolid.ts` (a closed shape's). `usePrintSolid.ts` has it made in `printSolid.worker.ts`, or on the page where the worker can't start, and `solidCheck.worker.ts` checks that it's closed and where it crosses itself
 - `src/lib/printCheck.ts`: the print check (what needs support, what sits on the bed, and low points), counted for the view by `usePrintCheck.ts` and colored by `src/components/printShader.ts`
