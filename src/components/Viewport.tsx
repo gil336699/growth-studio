@@ -11,9 +11,11 @@ import type { DiskSession } from '../lib/diskSession'
 import type { StrokePoint } from '../physics/growingDisk'
 import type { GrowthLayer, Vec3 } from '../physics/growthLayers'
 import type { Solid } from '../lib/thicken'
-import { buildDiskVoronoi, diskVoronoiLines } from '../physics/diskVoronoi'
-import { type buildSurfaceVoronoi, surfaceVoronoiLines } from '../physics/surfaceVoronoi'
+import { useCellDiagram } from '../lib/useCellDiagram'
+import { CellLines } from './CellLines'
+import { createCellShader } from './cellShader'
 import { createPrintShader, lowPointDot, type PrintView } from './printShader'
+import { ViewBoundary } from './ViewBoundary'
 
 type Disk = DiskSession
 
@@ -54,7 +56,7 @@ function nearestRest(rest: ArrayLike<number>, point: Vec3) {
 }
 
 type SheetProps = {
-  disk: Disk; tick: number; view: DiskView; overlay: Overlay; ghost: boolean; imported: boolean; running: boolean
+  disk: Disk; tick: number; view: DiskView; overlay: Overlay; ghost: boolean; imported: boolean
   tool: Tool; canEdit: boolean; brush: BrushSettings; rimEdges?: number[]
   layers: GrowthLayer[]; selectedLayerId: string | null
   // The printable solid to show instead of the sheet, and its vertices where the wall crosses itself.
@@ -78,7 +80,7 @@ type SheetProps = {
 }
 
 function Sheet(props: SheetProps) {
-  const { disk, tick, view, overlay, ghost, imported, running, tool, canEdit, brush, rimEdges, layers, selectedLayerId, solid, crossings, print, borders, chosen, hoverLoop } = props
+  const { disk, tick, view, overlay, ghost, imported, tool, canEdit, brush, rimEdges, layers, selectedLayerId, solid, crossings, print, borders, chosen, hoverLoop } = props
   const smooth = Boolean(props.smooth), offset = props.offset ?? 0
   // An STL is drawn flat-shaded, facets and all, unless it's a brain-mode shape or the layer preview needs normals.
   const normals = !imported || smooth || offset > 0
@@ -168,48 +170,15 @@ function Sheet(props: SheetProps) {
   }, [ghost, disk, indices])
   useEffect(() => () => ghostGeometry?.dispose(), [ghostGeometry])
 
-  const cells = useMemo(() => imported ? [] : buildDiskVoronoi(uv, indices), [uv, indices, imported])
-  const showCells = view === 'cells' || view === 'fans'
-  const [surfaceDiagram, setSurfaceDiagram] = useState<{ disk: Disk; lines: ReturnType<typeof buildSurfaceVoronoi> } | null>(null)
-  useEffect(() => {
-    if (!imported || !showCells) return
-    const worker = new Worker(new URL('../physics/surfaceVoronoi.worker.ts', import.meta.url), { type: 'module' })
-    let pending = false
-    let lastRevision = -1
-    const refresh = () => {
-      if (pending || lastRevision === disk.geometryRevision) return
-      lastRevision = disk.geometryRevision
-      pending = true
-      const snapshot = positions.slice()
-      worker.postMessage({ positions: snapshot, indices }, [snapshot.buffer])
-    }
-    worker.onmessage = ({ data }: MessageEvent<ReturnType<typeof buildSurfaceVoronoi>>) => {
-      pending = false
-      setSurfaceDiagram({ disk, lines: data })
-    }
-    refresh()
-    const timer = window.setInterval(refresh, running ? 250 : 80)
-    return () => {
-      window.clearInterval(timer)
-      worker.terminate()
-    }
-  }, [disk, positions, indices, imported, showCells, running])
-  // Splits only append vertices, so the last diagram for this surface stays valid until the next one arrives.
-  const surfaceCells = surfaceDiagram?.disk === disk ? surfaceDiagram.lines : null
-  const cellLines = useMemo(() => {
-    const lines = new BufferGeometry()
-    if (showCells) {
-      const data = imported
-        ? surfaceVoronoiLines(surfaceCells ?? [], positions, view === 'fans')
-        : diskVoronoiLines(cells, positions, view === 'fans')
-      lines.setAttribute('position', new BufferAttribute(data.positions, 3))
-      lines.setAttribute('color', new BufferAttribute(data.colors, 3))
-    }
-    return lines
-  // The simulation mutates positions in place. Geometry revision tracks actual motion.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cells, surfaceCells, imported, positions, view, geometryRevision])
-  useEffect(() => () => cellLines.dispose(), [cellLines])
+  // The solid hides the sheet and the lines on it.
+  const showCells = (view === 'cells' || view === 'fans') && !solid
+  const cells = useCellDiagram(disk, { imported, show: showCells, fans: view === 'fans' })
+  const [cellShader] = useState(createCellShader)
+  // Runs after the layout effect above, which has put the sheet as it's drawn now, preview offset and all, in geometry.
+  useLayoutEffect(() => {
+    if (showCells) cellShader.update((geometry.getAttribute('position') as BufferAttribute).array as Float32Array)
+  }, [cellShader, showCells, positions, geometry, geometryRevision, offset])
+  useEffect(() => () => cellShader.dispose(), [cellShader])
 
   const rimOutline = useMemo(() => {
     if (!rimEdges) return null
@@ -321,7 +290,7 @@ function Sheet(props: SheetProps) {
       onBeforeCompile={printShader.onBeforeCompile} customProgramCacheKey={printShader.cacheKey} /></mesh>}
     {solidGeometry ? null : view === 'triangles'
       ? <mesh geometry={geometry}><meshBasicMaterial color="#294557" wireframe /></mesh>
-      : view !== 'smooth' && <lineSegments geometry={cellLines}><lineBasicMaterial vertexColors /></lineSegments>}
+      : cells && <CellLines diagram={cells} shader={cellShader} fans={view === 'fans'} />}
     {ghostGeometry && <mesh geometry={ghostGeometry} renderOrder={1}>
       <meshBasicMaterial color="#9fb4c8" wireframe transparent opacity={0.22} depthWrite={false} />
     </mesh>}
@@ -363,17 +332,19 @@ export function Viewport(props: SheetProps & {
   }, [props.belowKey])
   const editing = props.canEdit && props.tool !== 'orbit'
   return <div className="stage-canvas" style={{ cursor: editing ? 'crosshair' : 'grab' }}>
-    <Canvas camera={{ position: [0, 3.4, 3.4], fov: 48 }} gl={RENDERER} role="img"
-      aria-label="3D view of the growing surface. Drag to orbit, scroll to zoom. Use the controls to step, play, and inspect growth.">
-      <ambientLight intensity={1} /><CameraLamp />
-      <Sheet {...props} />
-      {props.gravityArrow && <arrowHelper args={props.gravityArrow} />}
-      {/* While editing, one finger paints and two fingers zoom and turn. */}
-      <OrbitControls ref={controls} makeDefault
-        touches={editing ? { ONE: undefined, TWO: TOUCH.DOLLY_ROTATE } : { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN }}
-        mouseButtons={editing
-        ? { LEFT: undefined, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE }
-        : { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN }} />
-    </Canvas>
+    <ViewBoundary>
+      <Canvas camera={{ position: [0, 3.4, 3.4], fov: 48 }} gl={RENDERER} role="img"
+        aria-label="3D view of the growing surface. Drag to orbit, scroll to zoom. Use the controls to step, play, and inspect growth.">
+        <ambientLight intensity={1} /><CameraLamp />
+        <Sheet {...props} />
+        {props.gravityArrow && <arrowHelper args={props.gravityArrow} />}
+        {/* While editing, one finger paints and two fingers zoom and turn. */}
+        <OrbitControls ref={controls} makeDefault
+          touches={editing ? { ONE: undefined, TWO: TOUCH.DOLLY_ROTATE } : { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN }}
+          mouseButtons={editing
+          ? { LEFT: undefined, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE }
+          : { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN }} />
+      </Canvas>
+    </ViewBoundary>
   </div>
 }

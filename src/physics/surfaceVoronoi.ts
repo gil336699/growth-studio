@@ -1,90 +1,129 @@
-type Corner = [number, number, number]
-type SurfaceLine = { face: [number, number, number]; a: Corner; b: Corner; seam: boolean }
-const basis: Corner[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+// The Voronoi cells of an uploaded surface's vertices, by straight-line distance: the parts of each face nearest each
+// vertex. The surface has no flat layout to cut cells from, as the disk has, so the cells are cut face by face, on the
+// shape as it is now. Between diagrams the lines follow the surface as it moves.
+import { createDiagramWriter, type CellDiagram } from './cellDiagram'
 
-// Clip the current Euclidean diagram to each solver face. The face bindings
-// also let the preview follow motion between diagram refreshes.
-export function buildSurfaceVoronoi(positions: Float32Array, indices: Uint32Array) {
-  const lines: SurfaceLine[] = []
+// The vertices in cubic cells of side `size`, hashed into a table, for finding those near a point.
+function makeSiteGrid(positions: Float32Array, size: number) {
   const count = positions.length / 3
+  const mask = 2 ** Math.ceil(Math.log2(Math.max(2, count * 2))) - 1
+  const slotOf = (x: number, y: number, z: number) => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & mask
+  const cells = new Int32Array(count * 3)
+  for (let k = 0; k < cells.length; k++) cells[k] = Math.floor(positions[k] / size)
+  const start = new Int32Array(mask + 2), slots = new Int32Array(count)
+  for (let v = 0; v < count; v++) start[(slots[v] = slotOf(cells[v * 3], cells[v * 3 + 1], cells[v * 3 + 2])) + 1]++
+  for (let k = 0; k <= mask; k++) start[k + 1] += start[k]
+  const items = new Int32Array(count), fill = start.slice(0, mask + 1)
+  for (let v = 0; v < count; v++) items[fill[slots[v]]++] = v
+  // Calls visit with every vertex in the cells within `reach` of a point along each axis.
+  return (px: number, py: number, pz: number, reach: number, visit: (vertex: number) => void) => {
+    const x0 = Math.floor((px - reach) / size), x1 = Math.floor((px + reach) / size)
+    const y0 = Math.floor((py - reach) / size), y1 = Math.floor((py + reach) / size)
+    const z0 = Math.floor((pz - reach) / size), z1 = Math.floor((pz + reach) / size)
+    // A face far larger than most would need more cells than there are vertices.
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > count) { for (let v = 0; v < count; v++) visit(v); return }
+    for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const slot = slotOf(x, y, z)
+      for (let k = start[slot]; k < start[slot + 1]; k++) {
+        const v = items[k]
+        // Other cells can share the slot.
+        if (cells[v * 3] === x && cells[v * 3 + 1] === y && cells[v * 3 + 2] === z) visit(v)
+      }
+    }
+  }
+}
+
+export function buildSurfaceVoronoi(positions: Float32Array, indices: Uint32Array, fans: boolean): CellDiagram {
+  const writer = createDiagramWriter()
   const squaredDistance = (a: number, b: number) =>
     (positions[a * 3] - positions[b * 3]) ** 2 +
     (positions[a * 3 + 1] - positions[b * 3 + 1]) ** 2 +
     (positions[a * 3 + 2] - positions[b * 3 + 2]) ** 2
-  const sites = Array.from({ length: count }, (_, i) => i)
-    .sort((a, b) => positions[a * 3] - positions[b * 3])
-  function firstSiteAt(x: number) {
-    let low = 0, high = sites.length
-    while (low < high) {
-      const middle = (low + high) >>> 1
-      if (positions[sites[middle] * 3] < x) low = middle + 1
-      else high = middle
-    }
-    return low
-  }
-  for (let i = 0; i < indices.length; i += 3) {
-    const face: [number, number, number] = [indices[i], indices[i + 1], indices[i + 2]]
-    const reach = 2 * Math.max(squaredDistance(face[0], face[1]), squaredDistance(face[1], face[2]), squaredDistance(face[2], face[0])) ** 0.5
-    const candidates: Corner[] = []
-    const cornerDistances = face.map(site => face.map(vertex => squaredDistance(site, vertex)))
-    const x = positions[face[0] * 3]
-    const start = firstSiteAt(x - reach - 1e-6), end = firstSiteAt(x + reach + 1e-6)
-    for (let j = start; j < end; j++) {
-      const site = sites[j]
-      if (squaredDistance(site, face[0]) > reach * reach + 1e-12) continue
-      const distances = face.map(vertex => squaredDistance(site, vertex)) as Corner
-      if (cornerDistances.some(corner => corner.every((distance, axis) => distance < distances[axis]))) continue
-      candidates.push(distances)
-    }
-    for (const distances of candidates) {
-      let polygon = basis
-      for (const other of candidates) {
-        if (other === distances || !polygon.length) continue
-        const delta = distances.map((value, j) => value - other[j])
-        if (delta.every(value => value <= 0)) continue
-        if (delta.every(value => value > 0)) { polygon = []; break }
-        const score = (corner: Corner) => delta[0] * corner[0] + delta[1] * corner[1] + delta[2] * corner[2]
-        const clipped: Corner[] = []
-        for (let k = 0; k < polygon.length; k++) {
-          const a = polygon[k], b = polygon[(k + 1) % polygon.length]
-          const sa = score(a), sb = score(b)
-          if (sa <= 0) clipped.push(a)
-          if ((sa < 0 && sb > 0) || (sa > 0 && sb < 0)) {
-            const t = sa / (sa - sb)
-            clipped.push(a.map((value, j) => value + (b[j] - value) * t) as Corner)
-          }
-        }
-        polygon = clipped
-      }
-      if (polygon.length < 3) continue
-      const center = basis.map((_, axis) => polygon.reduce((sum, corner) => sum + corner[axis], 0) / polygon.length) as Corner
-      polygon.forEach((a, k) => {
-        const b = polygon[(k + 1) % polygon.length]
-        lines.push({ face, a, b, seam: !a.some((value, axis) => Math.abs(value) < 1e-8 && Math.abs(b[axis]) < 1e-8) })
-        lines.push({ face, a, b: center, seam: false })
-      })
-    }
-  }
-  return lines
-}
+  // No vertex farther from a face's first corner than twice its longest edge can be the nearest to any of it.
+  const reachOf = (a: number, b: number, c: number) => 2 * Math.sqrt(Math.max(squaredDistance(a, b), squaredDistance(b, c), squaredDistance(c, a)))
+  let total = 0
+  for (let i = 0; i < indices.length; i += 3) total += reachOf(indices[i], indices[i + 1], indices[i + 2])
+  const visitNear = makeSiteGrid(positions, total / (indices.length / 3) || 1)
 
-export function surfaceVoronoiLines(lines: SurfaceLine[], positions: Float32Array, fans: boolean) {
-  const visibleCount = fans ? lines.length : lines.reduce((count, line) => count + Number(line.seam), 0)
-  const coordinates = new Float32Array(visibleCount * 6)
-  const colors = new Float32Array(coordinates.length)
-  let offset = 0
-  for (const { face, a, b, seam } of lines) {
-    if (!fans && !seam) continue
-    for (const weights of [a, b]) {
-      for (let axis = 0; axis < 3; axis++) {
-        coordinates[offset + axis] = weights[0] * positions[face[0] * 3 + axis]
-          + weights[1] * positions[face[1] * 3 + axis] + weights[2] * positions[face[2] * 3 + axis]
+  // The vertices that may own part of the face at hand, as their squared distances to its three corners. The difference
+  // of two vertices' squared distances changes evenly across the face, so the border between them is a straight line.
+  const near: number[] = [], order: number[] = []
+  let a = 0, b = 0, c = 0, reach = 0
+  // The squared distances between the corners: a corner nearer to all three corners than a vertex leaves it nothing.
+  let ab = 0, bc = 0, ca = 0
+  const consider = (v: number) => {
+    const da = squaredDistance(v, a)
+    if (da > reach * reach + 1e-12) return
+    const db = squaredDistance(v, b), dc = squaredDistance(v, c)
+    if ((0 < da && ab < db && ca < dc) || (ab < da && 0 < db && bc < dc) || (ca < da && bc < db && 0 < dc)) return
+    near.push(da, db, dc)
+  }
+
+  // The part of the face nearest one vertex: its corners as weights of a, b and c, and for the side from each corner to
+  // the next, the rank in `order` of the vertex across it, or -1 for a side of the face.
+  let wa: number[] = [], wb: number[] = [], wc: number[] = [], across: number[] = []
+  let nextA: number[] = [], nextB: number[] = [], nextC: number[] = [], nextAcross: number[] = []
+  const cut = (da: number, db: number, dc: number, other: number) => {
+    let cuts = false
+    for (let k = 0; k < wa.length && !cuts; k++) cuts = da * wa[k] + db * wb[k] + dc * wc[k] > 0
+    if (!cuts) return
+    nextA.length = nextB.length = nextC.length = nextAcross.length = 0
+    for (let k = 0; k < wa.length; k++) {
+      const m = k + 1 === wa.length ? 0 : k + 1
+      const here = da * wa[k] + db * wb[k] + dc * wc[k], there = da * wa[m] + db * wb[m] + dc * wc[m]
+      if (here <= 0) { nextA.push(wa[k]); nextB.push(wb[k]); nextC.push(wc[k]); nextAcross.push(here === 0 && there > 0 ? other : across[k]) }
+      if ((here < 0 && there > 0) || (here > 0 && there < 0)) {
+        const t = here / (here - there)
+        nextA.push(wa[k] + (wa[m] - wa[k]) * t); nextB.push(wb[k] + (wb[m] - wb[k]) * t); nextC.push(wc[k] + (wc[m] - wc[k]) * t)
+        nextAcross.push(here < 0 ? other : across[k])
       }
-      colors[offset] = seam ? 0.025 : 0.72
-      colors[offset + 1] = seam ? 0.07 : 0.22
-      colors[offset + 2] = seam ? 0.1 : 0.045
-      offset += 3
+    }
+    let swap = wa; wa = nextA; nextA = swap
+    swap = wb; wb = nextB; nextB = swap
+    swap = wc; wc = nextC; nextC = swap
+    swap = across; across = nextAcross; nextAcross = swap
+  }
+  const onSide = (weights: number[], k: number, m: number) => Math.abs(weights[k]) < 1e-8 && Math.abs(weights[m]) < 1e-8
+  const made: number[] = []
+  const pointAt = (k: number) => made[k] < 0 ? made[k] = writer.point(a, b, c, wb[k], wc[k]) : made[k]
+
+  for (let i = 0; i < indices.length; i += 3) {
+    a = indices[i]; b = indices[i + 1]; c = indices[i + 2]
+    ab = squaredDistance(a, b); bc = squaredDistance(b, c); ca = squaredDistance(c, a)
+    reach = reachOf(a, b, c)
+    near.length = order.length = 0
+    visitNear(positions[a * 3], positions[a * 3 + 1], positions[a * 3 + 2], reach + 1e-6, consider)
+    // Nearest the middle of the face first: they take a vertex with no part of the face out of the running at once.
+    // A long thin face can have hundreds of others within reach.
+    for (let k = 0; k < near.length; k += 3) order.push(k)
+    order.sort((p, q) => near[p] + near[p + 1] + near[p + 2] - near[q] - near[q + 1] - near[q + 2])
+    for (let rank = 0; rank < order.length; rank++) {
+      const site = order[rank]
+      wa = [1, 0, 0]; wb = [0, 1, 0]; wc = [0, 0, 1]; across = [-1, -1, -1]
+      for (let k = 0; k < order.length && wa.length; k++) {
+        if (k === rank) continue
+        const other = order[k]
+        const da = near[site] - near[other], db = near[site + 1] - near[other + 1], dc = near[site + 2] - near[other + 2]
+        if (da <= 0 && db <= 0 && dc <= 0) continue
+        if (da > 0 && db > 0 && dc > 0) { wa.length = 0; break }
+        cut(da, db, dc, k)
+      }
+      const count = wa.length
+      if (count < 3) continue
+      made.length = 0
+      for (let k = 0; k < count; k++) made.push(-1)
+      let centerB = 0, centerC = 0
+      for (let k = 0; k < count; k++) { centerB += wb[k] / count; centerC += wc[k] / count }
+      const center = fans ? writer.point(a, b, c, centerB, centerC) : -1
+      for (let k = 0; k < count; k++) {
+        const m = k + 1 === count ? 0 : k + 1
+        const border = !onSide(wa, k, m) && !onSide(wb, k, m) && !onSide(wc, k, m)
+        // The vertex across a border has it too, so only the first of the two draws it.
+        if (border) { if (across[k] > rank) writer.line('borders', pointAt(k), pointAt(m)) }
+        else if (fans) writer.line('spokes', pointAt(k), pointAt(m))
+        if (fans) writer.line('spokes', pointAt(k), center)
+      }
     }
   }
-  return { positions: coordinates, colors }
+  return writer.finish(positions.length / 3)
 }

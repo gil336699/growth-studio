@@ -1008,7 +1008,7 @@ export function App() {
 
   return <main className="studio">
     <div className="stage">
-      <Viewport disk={disk} tick={tick} view={view} overlay={overlay} ghost={ghost} imported={Boolean(input)} running={running}
+      <Viewport disk={disk} tick={tick} view={view} overlay={overlay} ghost={ghost} imported={Boolean(input)}
         tool={tool} canEdit={!loading} brush={brush} rimEdges={rimEdges} layers={layers} selectedLayerId={selectedLayer?.id ?? null}
         onStroke={onStroke} onPlace={onPlace} gravityArrow={gravityArrow} cameraKey={cameraKey} belowKey={belowKey}
         solid={tool === 'edges' ? null : shownSolid} crossings={shownSolid && tool !== 'edges' ? crossings?.vertices ?? null : null}
