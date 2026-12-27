@@ -3,6 +3,7 @@ import { createLayer, LAYER_LABELS, timeFactor, type GrowthLayer, type LayerKind
 import { rangeFill } from '../lib/rangeFill'
 import { NumberField } from './NumberField'
 import { rimName, type Tool } from '../lib/tools'
+import { useMediaQuery } from '../lib/useMediaQuery'
 
 type Rim = { index: number; vertices: number[]; height: number }
 type Props = {
@@ -39,11 +40,12 @@ function layerSummary(layer: GrowthLayer, rims: Rim[]) {
   if (layer.timing.end !== null) parts.push(`until step ${layer.timing.end}`)
   return parts.join(' · ')
 }
+const NO_POINTS = 'The line has no points yet. Press Draw on model, then click along the model.'
 const ADDABLE: LayerKind[] = ['rim', 'surface', 'point', 'line', 'height', 'noise']
 // What each kind of layer does, shown on hover.
 const LAYER_TIPS: Record<LayerKind, string> = {
   rim: 'Grows inward from an open rim, like a lettuce leaf edge. Lobes grow from spots around the rim instead.',
-  paint: 'Growth you brush onto the model with Paint. Erase removes paint first, then blocks other layers.',
+  paint: 'Growth you brush onto the model with Paint. Erase removes it and blocks the other layers in the same stroke.',
   point: 'A growing spot you place on the model, with a radius.',
   line: 'A band of growth along a line you draw on the model.',
   height: 'Growth that increases from one height of the starting shape to another.',
@@ -98,7 +100,7 @@ function TimingEditor({ layer, end, update }: { layer: GrowthLayer; end: number;
     {timing.keys.map((key, i) => <div className="key-row" key={i}>
       <NumberField min={0} step="10" aria-label={`Keyframe ${i + 1} step`} data-tip="Timeline step of this keyframe." value={key.step}
         onValue={step => set({ keys: timing.keys.map((k, j) => j === i ? { ...k, step: step ?? 0 } : k) })} />
-      <input type="range" min="0" max="1" step="0.05" aria-label={`Keyframe ${i + 1} intensity`} data-tip="Layer intensity at this step. Between keyframes it changes smoothly." value={key.value} style={rangeFill(key.value, 0, 1)}
+      <input type="range" min="0" max="1" step="0.05" aria-label={`Keyframe ${i + 1} intensity`} data-tip="Layer intensity at this step. Between keyframes it changes evenly." value={key.value} style={rangeFill(key.value, 0, 1)}
         onChange={event => set({ keys: timing.keys.map((k, j) => j === i ? { ...k, value: event.currentTarget.valueAsNumber } : k) })} />
       <b>{percent(key.value)}</b>
       <button type="button" aria-label={`Remove keyframe ${i + 1}`} data-tip="Remove this keyframe." onClick={() => set({ keys: timing.keys.filter((_, j) => j !== i) })}>×</button>
@@ -113,6 +115,7 @@ function TimingEditor({ layer, end, update }: { layer: GrowthLayer; end: number;
 
 export function LayersPanel(props: Props) {
   const { layers, selectedId, rims, tool, timelineEnd } = props
+  const touchScreen = useMediaQuery('(pointer: coarse)')
   const selected = layers.find(layer => layer.id === selectedId) ?? layers[0]
   const update = (id: string, patch: Partial<GrowthLayer>) =>
     props.onChange(layers.map(layer => layer.id === id ? { ...layer, ...patch } as GrowthLayer : layer))
@@ -155,7 +158,7 @@ export function LayersPanel(props: Props) {
       </div>
     </div>
 
-    {selected && <div className="layer-editor" aria-label={`${selected.name} settings`}>
+    {selected && <div className="layer-editor" role="group" aria-label={`${selected.name} settings`}>
       <label data-tip="Rename this layer.">Name<input className="number-input" value={selected.name} maxLength={40} onChange={event => update(selected.id, { name: event.currentTarget.value.slice(0, 40) })} /></label>
       <Slider label={selected.kind === 'noise' ? 'Variation' : 'Strength'} value={selected.strength} display={percent(selected.strength)}
         min={0} max={1} step={0.05} title={selected.kind === 'noise' ? 'How much the noise varies growth in other layers.' : 'How strongly this layer grows at its center.'}
@@ -182,7 +185,7 @@ export function LayersPanel(props: Props) {
       {selected.kind === 'point' && <>
         <button type="button" className={tool === 'point' ? 'wide primary' : 'wide'} onClick={() => props.onTool(tool === 'point' ? 'orbit' : 'point')}
           data-tip={tool === 'point' ? 'Finish placing.' : 'Click the model to move the growing spot there.'}>
-          {tool === 'point' ? 'Click the model to place · Esc to finish' : 'Place on model'}
+          {tool === 'point' ? (touchScreen ? 'Tap the model to place it' : 'Click the model to place · Esc to finish') : 'Place on model'}
         </button>
         <Slider label="Radius" value={selected.radius} display={percent(selected.radius)} min={0.02} max={0.8} step={0.01}
           title="Size of the growing spot, as a share of the model radius." onChange={value => update(selected.id, { radius: value })} />
@@ -192,12 +195,12 @@ export function LayersPanel(props: Props) {
       {selected.kind === 'line' && <>
         <button type="button" className={tool === 'line' ? 'wide primary' : 'wide'} onClick={() => props.onTool(tool === 'line' ? 'orbit' : 'line')}
           data-tip={tool === 'line' ? 'Finish drawing.' : 'Click points on the model to extend the line.'}>
-          {tool === 'line' ? 'Click to add points · Esc to finish' : 'Draw on model'}
+          {tool === 'line' ? (touchScreen ? 'Tap the model to add points' : 'Click to add points · Esc to finish') : 'Draw on model'}
         </button>
         <p className="hint">{selected.points.length} {selected.points.length === 1 ? 'point' : 'points'}. Growth follows a band along the line.</p>
         <div className="button-row">
-          <button type="button" disabled={!selected.points.length} data-tip="Remove the last point of the line." onClick={() => update(selected.id, { points: selected.points.slice(0, -1) })}>Remove last</button>
-          <button type="button" disabled={!selected.points.length} data-tip="Remove every point and start the line again." onClick={() => update(selected.id, { points: [] })}>Clear line</button>
+          <button type="button" disabled={!selected.points.length} data-tip={selected.points.length ? 'Remove the last point of the line.' : NO_POINTS} onClick={() => update(selected.id, { points: selected.points.slice(0, -1) })}>Remove last</button>
+          <button type="button" disabled={!selected.points.length} data-tip={selected.points.length ? 'Remove every point and start the line again.' : NO_POINTS} onClick={() => update(selected.id, { points: [] })}>Clear line</button>
         </div>
         <Slider label="Band width" value={selected.radius} display={percent(selected.radius)} min={0.02} max={0.5} step={0.01}
           title="How far growth reaches on either side of the line." onChange={value => update(selected.id, { radius: value })} />
@@ -222,7 +225,7 @@ export function LayersPanel(props: Props) {
       </>}
 
       {selected.kind === 'paint' && <>
-        <p className="hint">Paint growth on the model with the brush tools above the 3D view. Erase removes paint first, then masks other layers.</p>
+        <p className="hint">Paint growth on the model with the brush tools above the 3D view. Erase removes paint and blocks the other layers in the same stroke. To take back paint only, use Undo.</p>
         <div className="button-row">
           <button type="button" className={tool === 'paint' ? 'primary' : undefined} data-tip={tool === 'paint' ? 'Go back to orbiting.' : 'Pick the Paint brush and brush growth onto the model.'} data-key="B"
             onClick={() => props.onTool(tool === 'paint' ? 'orbit' : 'paint')}>{tool === 'paint' ? 'Stop painting' : 'Paint on model'}</button>

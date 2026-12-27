@@ -1,9 +1,9 @@
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { DISK_DEFAULTS, diskGravityDirection } from '../physics/growingDisk'
 import { validLayers } from '../physics/growthLayers'
-import { BRUSH_DEFAULTS } from './diskProject'
+import { BRUSH_DEFAULTS, type Phase } from './diskProject'
 import { formSize, rimWaves } from './formReadouts'
-import { PRESETS } from './presets'
+import { presetPhases, PRESETS } from './presets'
 import { symmetricPoints } from './symmetry'
 
 // A ring of rim vertices whose height follows a wave with the given count.
@@ -60,4 +60,27 @@ it('grows the upright Collar like the Collar, with gravity pulling straight up i
   expect(diskGravityDirection({ ...DISK_DEFAULTS, ...upright.mechanics })[1]).toBeCloseTo(1, 9)
   expect({ ...collar.mechanics, gravityTilt: 180 }).toEqual(upright.mechanics)
   expect(upright.stopAt).toEqual(collar.stopAt)
+})
+
+describe('applying one preset after another', () => {
+  const built = (id: string) => PRESETS.find(preset => preset.id === id)!.build(1)
+
+  it('leaves nothing of the first behind', () => {
+    // Bloom's phases end it, so it has no stop. After Collar it used to keep Collar's, 120% strain, which it reached
+    // before its ruffle had grown.
+    expect(built('bloom').stopAt.kind).toBe('none')
+    expect(presetPhases(built('lettuce').phases, built('bloom').phases!)).toEqual([])
+    // Whatever one preset sets, the next sets too.
+    const all = PRESETS.map(preset => preset.build(1)), sets = new Set(all.flatMap(({ mechanics }) => Object.keys(mechanics)))
+    // All but the detail limit: lowering it under the points a mesh already has would stop its folds from refining.
+    sets.delete('detailScale')
+    for (const { mechanics } of all) expect(Object.keys(mechanics)).toEqual(expect.arrayContaining([...sets]))
+    expect(built('lettuce').mechanics).toMatchObject({ coreStiffness: 0, gravity: 0, gravityTilt: 0, compoundGrowth: 0 })
+  })
+
+  it('keeps phases you made yourself', () => {
+    const own: Phase[] = [{ mode: 'grow', steps: 80 }, { mode: 'relax', steps: 20 }]
+    expect(presetPhases(built('lettuce').phases, own)).toBe(own)
+    expect(presetPhases(built('bloom').phases, own)).toEqual(built('bloom').phases)
+  })
 })

@@ -110,53 +110,28 @@ const validThickness = (thickness: Thickness) => typeof thickness === 'object' &
   && (thickness.bevel === undefined || finite(thickness.bevel, 0, 1))
   && (thickness.sharpAngle === undefined || finite(thickness.sharpAngle, 1, 179))
 
+type StoredProject = DiskProject & { schema: unknown; version: unknown }
+
 export function deserializeDiskProject(json: string) {
-  const project = JSON.parse(json) as DiskProject & { schema: unknown; version: unknown }
-  if (project?.schema !== SCHEMA || (project.version !== 1 && project.version !== VERSION)) {
-    throw new Error('It is not a Growth Studio project file.')
+  let project: StoredProject
+  try {
+    project = JSON.parse(json) as StoredProject
+  } catch {
+    throw new Error('It is cut short or damaged. Open an earlier copy, or download it again.')
+  }
+  if (project?.schema !== SCHEMA) throw new Error('It is not a Growth Studio project. Choose a file that ends in .growthstudio.json.')
+  if (typeof project.version === 'number' && project.version > VERSION) {
+    throw new Error('It was saved by a newer version of Growth Studio. Reload this page to get that version, then open it again.')
   }
   const legacy = project.version === 1
-  const { disk, source } = project
   // Projects saved before a setting existed open with its default.
-  const mechanics = project.mechanics && { ...DISK_DEFAULTS, ...project.mechanics }
-  const invalid = () => new Error('This project has missing or invalid design data.')
-  if (!disk || !mesh(disk.rest, disk.indices)) throw invalid()
-  const vertices = disk.rest.length / 3
-  if (!floats(disk.positions, disk.rest.length) || !floats(disk.previous, disk.rest.length)
-    || !floats(disk.field, vertices, 0, 1) || !floats(disk.localGrowth, vertices, 0)
-    || ![disk.acceptedSteps, disk.rejectedSteps, disk.splits, disk.growthBudget, disk.preparationSplits,
-      disk.preparationFlips, disk.preparationPatches, project.revision].every(value => count(value))
-    || (disk.baseBudget !== undefined && !count(disk.baseBudget))
-    || (disk.growthThrottle !== undefined && !finite(disk.growthThrottle, 1 / 8, 1))
-    || !finite(disk.strain, 0, 1e30)
-    || (source !== null && (!source || typeof source.name !== 'string' || !finite(source.scale, Number.MIN_VALUE, 1e30)
-      || !mesh(source.positions, source.indices)
-      || (source.sourceCenter !== undefined && !floats(source.sourceCenter, 3))
-      || (source.brain !== undefined && !validBrain(source.brain))))
-    || (project.centerExport !== undefined && typeof project.centerExport !== 'boolean')
-    || !mechanics || !Object.entries(ranges).every(([key, [min, max]]) => finite(mechanics[key as keyof typeof mechanics], min, max))
-    || typeof project.relaxing !== 'boolean'
-    || !['smooth', 'triangles', 'cells', 'fans'].includes(project.view)
-    || ![1, 2, 3, 4, 5].includes(project.speed) || ![1, 2, 3].includes(project.importSpeed)
-    || ![10, 20, 30].includes(project.importBatch) || !count(project.batch, 100)
-    || project.batch < 10 || project.batch % 10 !== 0) throw invalid()
-  if (legacy) {
-    if (!pairs(disk.brushOverrides, vertices)
-      || (disk.disabledRims !== undefined && (!Array.isArray(disk.disabledRims) || !disk.disabledRims.every(id => count(id, vertices - 1))))
-      || ![0, 3, 4, 5, 6].includes(disk.sources ?? -1) || !finite(disk.zone, 0.1, 0.8)
-      || !finite(project.rimWidth, 0.03, 0.8) || !finite(project.brushRadius, 0.03, 0.5)
-      || typeof project.showField !== 'boolean') throw invalid()
-  } else if (!validLayers(disk.layers) || !pairs(disk.paintAdd, vertices) || !pairs(disk.paintErase, vertices)
-    || !count(disk.clock)
-    || (disk.ignoredOverlaps !== undefined && (!Array.isArray(disk.ignoredOverlaps) || !disk.ignoredOverlaps.every(v => count(v, vertices - 1))))
-    || (project.brush !== undefined && !validBrush(project.brush))
-    || (project.overlay !== undefined && !['field', 'growth', 'contact', 'print', 'none'].includes(project.overlay))
-    || (project.ghost !== undefined && typeof project.ghost !== 'boolean')
-    || (project.phases !== undefined && !validPhases(project.phases))
-    || (project.stopAt !== undefined && !validStop(project.stopAt))
-    || (project.thickness !== undefined && !validThickness(project.thickness))
-    || (project.printAngle !== undefined && !finite(project.printAngle, PRINT_ANGLE_RANGE[0], PRINT_ANGLE_RANGE[1]))
-    || (project.edges !== undefined && !(Array.isArray(project.edges) && project.edges.every(validChoice)))) throw invalid()
+  const mechanics = { ...DISK_DEFAULTS, ...project.mechanics }
+  let sound = false
+  try {
+    sound = (legacy || project.version === VERSION) && Boolean(project.mechanics) && soundProject(project, mechanics, legacy)
+  } catch { /* A part that isn't there at all, such as an empty layer. */ }
+  if (!sound) throw new Error('Part of its design is missing or damaged. Open an earlier copy, or download it again.')
+  const { disk, source } = project
   return {
     ...project,
     mechanics,
@@ -184,4 +159,47 @@ export function deserializeDiskProject(json: string) {
       brain: source.brain?.builtin ? { builtin: true, foldSize: source.brain.foldSize } : undefined,
     },
   }
+}
+
+// Whether every part of a project is there and within its limits.
+function soundProject(project: StoredProject, mechanics: typeof DISK_DEFAULTS, legacy: boolean) {
+  const { disk, source } = project
+  if (!disk || !mesh(disk.rest, disk.indices)) return false
+  const vertices = disk.rest.length / 3
+  if (!floats(disk.positions, disk.rest.length) || !floats(disk.previous, disk.rest.length)
+    || !floats(disk.field, vertices, 0, 1) || !floats(disk.localGrowth, vertices, 0)
+    || ![disk.acceptedSteps, disk.rejectedSteps, disk.splits, disk.growthBudget, disk.preparationSplits,
+      disk.preparationFlips, disk.preparationPatches, project.revision].every(value => count(value))
+    || (disk.baseBudget !== undefined && !count(disk.baseBudget))
+    || (disk.growthThrottle !== undefined && !finite(disk.growthThrottle, 1 / 8, 1))
+    || !finite(disk.strain, 0, 1e30)
+    || (source !== null && (!source || typeof source.name !== 'string' || !finite(source.scale, Number.MIN_VALUE, 1e30)
+      || !mesh(source.positions, source.indices)
+      || (source.sourceCenter !== undefined && !floats(source.sourceCenter, 3))
+      || (source.brain !== undefined && !validBrain(source.brain))))
+    || (project.centerExport !== undefined && typeof project.centerExport !== 'boolean')
+    || !Object.entries(ranges).every(([key, [min, max]]) => finite(mechanics[key as keyof typeof mechanics], min, max))
+    || typeof project.relaxing !== 'boolean'
+    || !['smooth', 'triangles', 'cells', 'fans'].includes(project.view)
+    || ![1, 2, 3, 4, 5].includes(project.speed) || ![1, 2, 3].includes(project.importSpeed)
+    || ![10, 20, 30].includes(project.importBatch) || !count(project.batch, 100)
+    || project.batch < 10 || project.batch % 10 !== 0) return false
+  if (legacy) {
+    if (!pairs(disk.brushOverrides, vertices)
+      || (disk.disabledRims !== undefined && (!Array.isArray(disk.disabledRims) || !disk.disabledRims.every(id => count(id, vertices - 1))))
+      || ![0, 3, 4, 5, 6].includes(disk.sources ?? -1) || !finite(disk.zone, 0.1, 0.8)
+      || !finite(project.rimWidth, 0.03, 0.8) || !finite(project.brushRadius, 0.03, 0.5)
+      || typeof project.showField !== 'boolean') return false
+  } else if (!validLayers(disk.layers) || !pairs(disk.paintAdd, vertices) || !pairs(disk.paintErase, vertices)
+    || !count(disk.clock)
+    || (disk.ignoredOverlaps !== undefined && (!Array.isArray(disk.ignoredOverlaps) || !disk.ignoredOverlaps.every(v => count(v, vertices - 1))))
+    || (project.brush !== undefined && !validBrush(project.brush))
+    || (project.overlay !== undefined && !['field', 'growth', 'contact', 'print', 'none'].includes(project.overlay))
+    || (project.ghost !== undefined && typeof project.ghost !== 'boolean')
+    || (project.phases !== undefined && !validPhases(project.phases))
+    || (project.stopAt !== undefined && !validStop(project.stopAt))
+    || (project.thickness !== undefined && !validThickness(project.thickness))
+    || (project.printAngle !== undefined && !finite(project.printAngle, PRINT_ANGLE_RANGE[0], PRINT_ANGLE_RANGE[1]))
+    || (project.edges !== undefined && !(Array.isArray(project.edges) && project.edges.every(validChoice)))) return false
+  return true
 }

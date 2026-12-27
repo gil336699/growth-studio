@@ -1,10 +1,12 @@
 import { Component, type ReactNode } from 'react'
 
-// Stands in for the 3D view while it can't be drawn.
+// Stands in for the 3D view while it can't be drawn. Its button goes with it, so someone using the keyboard, whose click
+// has no detail, goes on from the tools above the view rather than from the top of the page.
 export function ViewCard({ children, onRetry }: { children: ReactNode; onRetry: () => void }) {
+  const toTools = () => document.querySelector<HTMLElement>('.viewport-bars [aria-pressed="true"]')?.focus()
   return <div className="view-failed glass" role="alert">
     <p>{children}</p>
-    <button type="button" onClick={onRetry}>Show the view again</button>
+    <button type="button" onClick={event => { onRetry(); if (!event.detail) setTimeout(toTools) }}>Show the view again</button>
   </div>
 }
 

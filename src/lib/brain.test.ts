@@ -176,13 +176,13 @@ it('saves and reopens a brain project with its core and brain settings, and open
   expect(deserializeDiskProject(JSON.stringify(rebuilt)).source?.brain).toBeUndefined()
   const bad = JSON.parse(json)
   bad.source.brain.foldSize = 'huge'
-  expect(() => deserializeDiskProject(JSON.stringify(bad))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(JSON.stringify(bad))).toThrow('missing or damaged')
   // A Fold size changed while growing is saved in the settings; a limit scale out of range is refused.
   const changed = deserializeDiskProject(serializeDiskProject({ ...JSON.parse(json), mechanics: foldMechanics(mechanics, 'fine', FOLD_SIZES.broad.remeshLength) }))
   expect(foldSizeOf(changed.mechanics.remeshLength)).toBe('fine')
   const huge = JSON.parse(json)
   huge.mechanics.budgetScale = 9
-  expect(() => deserializeDiskProject(JSON.stringify(huge))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(JSON.stringify(huge))).toThrow('missing or damaged')
 }, 30000)
 
 describe('flatBottomErase', () => {

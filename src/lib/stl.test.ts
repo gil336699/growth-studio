@@ -1,6 +1,7 @@
 import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
-import { formatDimension, prepareGeometry, SLOW_TRIANGLES, slowMeshNotice, StlImportError } from './stl'
+import { formatDimension, MAX_TRIANGLES, parseObj, parseStl, prepareGeometry, SLOW_TRIANGLES, slowMeshNotice, StlImportError, stlTriangleCount } from './stl'
+import { boxTriangles, stl } from './testStl'
 
 describe('prepareGeometry', () => {
   it('centers a valid triangle and reports metadata', () => {
@@ -20,7 +21,7 @@ describe('prepareGeometry', () => {
   it('rejects invalid coordinates', () => {
     const geometry = new BufferGeometry()
     geometry.setAttribute('position', new Float32BufferAttribute([0, 0, 0, 1, 0, 0, Number.NaN, 1, 0], 3))
-    expect(() => prepareGeometry(geometry, 'bad.stl')).toThrow('invalid vertex coordinates')
+    expect(() => prepareGeometry(geometry, 'bad.stl')).toThrow('Some of its points aren’t numbers')
   })
 })
 
@@ -31,16 +32,48 @@ describe('formatDimension', () => {
   })
 })
 
+const facet = 'facet normal 0 0 1\n outer loop\n  vertex 0 0 0\n  vertex 1 0 0\n  vertex 0 1 0\n endloop\nendfacet\n'
+const text = (words: string) => new TextEncoder().encode(words).buffer as ArrayBuffer
+
 describe('triangle count before import', () => {
-  it('reads binary STL counts exactly and estimates ASCII', async () => {
-    const { stlTriangleCount } = await import('./stl')
+  it('counts the triangles of binary and text STLs without reading them', () => {
     const binary = new ArrayBuffer(84 + 3 * 50)
     new DataView(binary).setUint32(80, 3, true)
     expect(stlTriangleCount(binary)).toBe(3)
-    const ascii = new TextEncoder().encode('solid x\n' + 'facet normal 0 0 1\n outer loop\n  vertex 0 0 0\n  vertex 1 0 0\n  vertex 0 1 0\n endloop\nendfacet\n'.repeat(40)).buffer
-    // The estimate assumes about 250 bytes per facet, typical of CAD exports; this sample is terser.
-    expect(stlTriangleCount(ascii)).toBeGreaterThan(10)
-    expect(stlTriangleCount(ascii)).toBeLessThan(80)
+    expect(stlTriangleCount(text(`solid x\n${facet.repeat(40)}endsolid x\n`))).toBe(40)
+  })
+
+  it('still sees that a binary STL is too big with a stray byte at its end', () => {
+    // Such a file was taken for text and guessed at a fifth of its triangles, so one twice the limit got in.
+    const triangles = 2 * MAX_TRIANGLES, file = new ArrayBuffer(84 + triangles * 50 + 1)
+    new DataView(file).setUint32(80, triangles, true)
+    expect(stlTriangleCount(file)).toBe(triangles)
+  })
+})
+
+describe('a file that can’t be read says what is wrong with it and what to do', () => {
+  const why = (file: ArrayBuffer) => { try { parseStl(file, 'file.stl') } catch (error) { return (error as Error).message } return 'read' }
+  const box = stl(boxTriangles(30, 20, 10))
+
+  it('for an STL', () => {
+    expect(why(box)).toBe('read')
+    // A stray byte does no harm.
+    const stray = new Uint8Array(box.byteLength + 1)
+    stray.set(new Uint8Array(box))
+    expect(why(stray.buffer)).toBe('read')
+    expect(why(new ArrayBuffer(0))).toBe('The file is empty. Export or download it again.')
+    expect(why(box.slice(0, 84 + 7 * 50 + 20))).toBe('It is cut short: only 7 of its 12 triangles are there. Export or download it again.')
+    expect(why(text(`solid x\n${facet.repeat(3)}facet normal 0`))).toBe('It is cut short: the end of the file is missing. Export or download it again.')
+    expect(why(text('solid x\nendsolid x\n'))).toBe('It has no triangles. Export or download it again.')
+    // A text and a picture renamed to .stl.
+    expect(why(text('Dear all, the model is in the other mail. '.repeat(20)))).toBe('It isn’t an STL mesh. Choose an STL or OBJ file.')
+    const picture = Uint8Array.from({ length: 5000 }, (_, i) => (i * 7919 + 137) % 256)
+    expect(why(picture.buffer)).toBe('It isn’t an STL mesh. Choose an STL or OBJ file.')
+  })
+
+  it('for an OBJ', () => {
+    expect(() => parseObj('', 'file.obj')).toThrow('It has no faces. Export it again as a mesh.')
+    expect(() => parseObj('v 0 0 0\nv 1 0 0\nf 1 2 3\n', 'file.obj')).toThrow('One of its faces uses a point the file doesn’t have')
   })
 })
 
@@ -51,21 +84,25 @@ describe('the notice about a slow mesh', () => {
 
   it('says nothing up to 30,000 triangles', () => {
     expect(slowMeshNotice({ ...mesh, triangles: SLOW_TRIANGLES })).toBeNull()
-    expect(slowMeshNotice({ ...mesh, triangles: SLOW_TRIANGLES + 2 })).toContain('30,002 triangles')
+    expect(slowMeshNotice({ ...mesh, triangles: SLOW_TRIANGLES + 2 })).not.toBeNull()
   })
 
   it('says to make a dense file lighter, where it was made', () => {
-    expect(slowMeshNotice(mesh)).toMatch(/reduce the file to under 30,000 \(Fusion/)
-    expect(slowMeshNotice({ ...mesh, fromRemeshStudio: true })).toMatch(/larger Triangle size, to under 30,000/)
+    expect(slowMeshNotice(mesh)).toEqual({ about: 'file', text: expect.stringMatching(/reduce the file to under 30,000 triangles \(Fusion/) })
+    expect(slowMeshNotice({ ...mesh, fromRemeshStudio: true })?.text).toMatch(/larger Triangle size, to under 30,000/)
     // Still dense without what growth added.
-    expect(slowMeshNotice({ ...mesh, splits: 14_000, stopRefining: 'No limit' })).toMatch(/reduce the file/)
+    expect(slowMeshNotice({ ...mesh, splits: 14_000, stopRefining: 'No limit' })?.text).toMatch(/reduce the file/)
   })
 
   it('names the setting that stops growth refining it, while it still does', () => {
     const grown = { ...mesh, splits: 29_000 }
-    expect(slowMeshNotice({ ...grown, stopRefining: 'No limit' })).toMatch(/turn off No limit under Simulation › Advanced\.$/)
-    expect(slowMeshNotice({ ...grown, stopRefining: 'Mesh detail limit' })).toMatch(/lower Mesh detail limit under Simulation › Advanced\.$/)
-    expect(slowMeshNotice(grown)).toMatch(/growth has refined .* stays responsive\.$/)
-    for (const stopRefining of ['No limit', 'Mesh detail limit', null] as const) expect(slowMeshNotice({ ...grown, stopRefining })).not.toMatch(/Fusion|file/)
+    expect(slowMeshNotice({ ...grown, stopRefining: 'No limit' })).toEqual({ about: 'growth', text: expect.stringMatching(/turn off No limit under Simulation › Advanced\.$/) })
+    expect(slowMeshNotice({ ...grown, stopRefining: 'Mesh detail limit' })?.text).toMatch(/lower Mesh detail limit under Simulation › Advanced\.$/)
+    expect(slowMeshNotice(grown)?.text).toMatch(/Growth has refined .* stays responsive\.$/)
+    for (const stopRefining of ['No limit', 'Mesh detail limit', null] as const) expect(slowMeshNotice({ ...grown, stopRefining })?.text).not.toMatch(/Fusion|file/)
+  })
+
+  it('says the same while growth goes on, so that nobody hears it again at every split', () => {
+    expect(slowMeshNotice({ ...mesh, triangles: 61_234, splits: 29_600, stopRefining: 'No limit' })).toEqual(slowMeshNotice({ ...mesh, splits: 29_000, stopRefining: 'No limit' }))
   })
 })

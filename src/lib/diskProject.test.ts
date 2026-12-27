@@ -34,10 +34,10 @@ it('reopens a painted surface with its layers and resumes from the same solver s
 
   const invalid = JSON.parse(json)
   invalid.disk.indices[0] = 999_999
-  expect(() => deserializeDiskProject(JSON.stringify(invalid))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(JSON.stringify(invalid))).toThrow('missing or damaged')
   const badLayer = JSON.parse(json)
   badLayer.disk.layers[0].width = -1
-  expect(() => deserializeDiskProject(JSON.stringify(badLayer))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(JSON.stringify(badLayer))).toThrow('missing or damaged')
 })
 
 // An open tube with an upper and a lower rim.
@@ -105,12 +105,12 @@ it('opens projects saved before newer mechanics settings existed', () => {
   delete legacy.disk.baseBudget
   delete legacy.disk.growthThrottle
   expect(deserializeDiskProject(JSON.stringify(legacy)).mechanics).toEqual(DISK_DEFAULTS)
-  expect(() => deserializeDiskProject(JSON.stringify({ ...legacy, mechanics: { ...legacy.mechanics, holdStill: 2 } }))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(JSON.stringify({ ...legacy, mechanics: { ...legacy.mechanics, holdStill: 2 } }))).toThrow('missing or damaged')
   legacy.disk.growthThrottle = 0
-  expect(() => deserializeDiskProject(JSON.stringify(legacy))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(JSON.stringify(legacy))).toThrow('missing or damaged')
   legacy.disk.growthThrottle = 0.5
   legacy.mechanics.repelStrength = 5
-  expect(() => deserializeDiskProject(JSON.stringify(legacy))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(JSON.stringify(legacy))).toThrow('missing or damaged')
 })
 
 it('keeps the print thickness settings, and opens older projects with thickness off', () => {
@@ -119,12 +119,12 @@ it('keeps the print thickness settings, and opens older projects with thickness 
   const thickness = { on: true, wall: 0.8, side: 'inside' as const, rim: 'soft' as const, size: 140, show: false, flatBase: true, baseCut: 3.5, smooth: 'strong' as const, bevel: 0.35, sharpAngle: 25 }
   expect(deserializeDiskProject(serializeDiskProject({ ...base, thickness })).thickness).toEqual(thickness)
   expect(deserializeDiskProject(serializeDiskProject(base)).thickness).toEqual(THICKNESS_DEFAULTS)
-  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, rim: 'chamfer' as never } }))).toThrow('invalid design data')
-  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, wall: 0 } }))).toThrow('invalid design data')
-  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, side: 'middle' as never } }))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, rim: 'chamfer' as never } }))).toThrow('missing or damaged')
+  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, wall: 0 } }))).toThrow('missing or damaged')
+  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, side: 'middle' as never } }))).toThrow('missing or damaged')
   // Lists where names belong, which once passed and then blanked the page.
-  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, side: ['outside'] as never } }))).toThrow('invalid design data')
-  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, rim: ['round'] as never } }))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, side: ['outside'] as never } }))).toThrow('missing or damaged')
+  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, rim: ['round'] as never } }))).toThrow('missing or damaged')
   // Saved by 0.7.0, before the wall could go on one side.
   const older: Partial<typeof thickness> = { ...thickness }
   delete older.side
@@ -134,13 +134,13 @@ it('keeps the print thickness settings, and opens older projects with thickness 
   delete noBase.flatBase
   delete noBase.baseCut
   expect(deserializeDiskProject(serializeDiskProject({ ...base, thickness: noBase as never })).thickness).toEqual({ ...thickness, flatBase: false, baseCut: 5 })
-  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, baseCut: -1 } }))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, baseCut: -1 } }))).toThrow('missing or damaged')
   // Saved by 0.10.0, before smoothing: it opens with smoothing off.
   const noSmooth: Partial<typeof thickness> = { ...thickness }
   delete noSmooth.smooth
   expect(deserializeDiskProject(serializeDiskProject({ ...base, thickness: noSmooth as never })).thickness).toEqual({ ...thickness, smooth: 'off' })
-  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, smooth: 'extra' as never } }))).toThrow('invalid design data')
-  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, smooth: ['light'] as never } }))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, smooth: 'extra' as never } }))).toThrow('missing or damaged')
+  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, smooth: ['light'] as never } }))).toThrow('missing or damaged')
   // Saved by 0.11, before bevel and the angle: smoothed, it opens at 100% so it exports as it did; unsmoothed, with sharp
   // edges kept; either way at the default angle.
   const noBevel: Partial<typeof thickness> = { ...thickness }
@@ -151,12 +151,12 @@ it('keeps the print thickness settings, and opens older projects with thickness 
   const neither: Partial<typeof thickness> = { ...noBevel }
   delete neither.smooth
   expect(deserializeDiskProject(serializeDiskProject({ ...base, thickness: neither as never })).thickness).toEqual({ ...thickness, smooth: 'off', bevel: 0, sharpAngle: SHARP_ANGLE })
-  for (const bad of [-0.1, 1.5, '0.5', Number.NaN]) expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, bevel: bad as never } }))).toThrow('invalid design data')
+  for (const bad of [-0.1, 1.5, '0.5', Number.NaN]) expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, bevel: bad as never } }))).toThrow('missing or damaged')
   // Saved by 0.12.0, with a bevel but no angle: it opens at the 40° that version used, so it exports as it did.
   const noAngle: Partial<typeof thickness> = { ...thickness }
   delete noAngle.sharpAngle
   expect(deserializeDiskProject(serializeDiskProject({ ...base, thickness: noAngle as never })).thickness).toEqual({ ...thickness, sharpAngle: 40 })
-  for (const bad of [0, 180, '30', Number.NaN]) expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, sharpAngle: bad as never } }))).toThrow('invalid design data')
+  for (const bad of [0, 180, '30', Number.NaN]) expect(() => deserializeDiskProject(serializeDiskProject({ ...base, thickness: { ...thickness, sharpAngle: bad as never } }))).toThrow('missing or damaged')
 })
 
 it('keeps the print check and its support angle, and opens older projects at the 45° default', () => {
@@ -173,7 +173,7 @@ it('keeps the print check and its support angle, and opens older projects at the
   expect(deserializeDiskProject(JSON.stringify(older)).printAngle).toBe(45)
   const flat = JSON.parse(json)
   flat.printAngle = 5
-  expect(() => deserializeDiskProject(JSON.stringify(flat))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(JSON.stringify(flat))).toThrow('missing or damaged')
 })
 
 it('keeps No limit for the mesh detail, opens older projects with the limit on, and refuses other values', () => {
@@ -186,7 +186,7 @@ it('keeps No limit for the mesh detail, opens older projects with the limit on, 
   expect(deserializeDiskProject(JSON.stringify(older)).mechanics.unlimitedDetail).toBe(0)
   const odd = JSON.parse(json)
   odd.mechanics.unlimitedDetail = 2
-  expect(() => deserializeDiskProject(JSON.stringify(odd))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(JSON.stringify(odd))).toThrow('missing or damaged')
 })
 
 it('keeps a Repel distance set in millimeters, from 0 up to many model units on a small STL', () => {
@@ -196,9 +196,9 @@ it('keeps a Repel distance set in millimeters, from 0 up to many model units on 
   // 0 mm lets folds touch; 12 mm on a 12 mm wide STL is 2 model units.
   expect(deserializeDiskProject(save(0)).mechanics.repelDistance).toBe(0)
   expect(deserializeDiskProject(save(2)).mechanics.repelDistance).toBe(2)
-  expect(() => deserializeDiskProject(save(-0.01))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(save(-0.01))).toThrow('missing or damaged')
   // The slider ends at 10 units, and a variant could take it to 24 (lib/variants).
-  expect(() => deserializeDiskProject(save(25))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(save(25))).toThrow('missing or damaged')
 })
 
 it('keeps the loops chosen with the Edges tool, and opens older projects with none', () => {
@@ -207,5 +207,36 @@ it('keeps the loops chosen with the Edges tool, and opens older projects with no
   const edges = [{ id: 'edge-1', points: [0, 0, 0, 0.3, 0, 0, 0, 0, 0.3], closed: true, action: 'round' as const, radius: 2.5 }]
   expect(deserializeDiskProject(serializeDiskProject({ ...base, edges })).edges).toEqual(edges)
   expect(deserializeDiskProject(serializeDiskProject(base)).edges).toEqual([])
-  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, edges: [{ ...edges[0], radius: 50 }] }))).toThrow('invalid design data')
+  expect(() => deserializeDiskProject(serializeDiskProject({ ...base, edges: [{ ...edges[0], radius: 50 }] }))).toThrow('missing or damaged')
+})
+
+it('says what is wrong with a file it can’t open, and what to do', () => {
+  const input = sheet(), disk = createGrowingDisk(input)
+  const json = serializeDiskProject({ source: source(input), disk: disk.snapshot(), mechanics: DISK_DEFAULTS, revision: 0, ...settings })
+  type Raw = ReturnType<typeof JSON.parse>
+  const why = (file: string) => { try { deserializeDiskProject(file) } catch (error) { return (error as Error).message } return 'opened' }
+  const changed = (change: (project: Raw) => void) => { const project = JSON.parse(json); change(project); return why(JSON.stringify(project)) }
+  expect(why(json)).toBe('opened')
+  expect(why(json.slice(0, json.length / 2))).toBe('It is cut short or damaged. Open an earlier copy, or download it again.')
+  expect(why('{"name":"package"}')).toBe('It is not a Growth Studio project. Choose a file that ends in .growthstudio.json.')
+  expect(why('null')).toMatch(/^It is not a Growth Studio project/)
+  // A later version used to be told it wasn't a project at all.
+  expect(changed(project => { project.version += 1 })).toBe('It was saved by a newer version of Growth Studio. Reload this page to get that version, then open it again.')
+  // Parts missing or damaged deeper down used to give the browser's own words, such as "Cannot read properties of null".
+  const damaged = 'Part of its design is missing or damaged. Open an earlier copy, or download it again.'
+  const damages: ((project: Raw) => void)[] = [
+    project => { delete project.disk },
+    project => { delete project.mechanics },
+    project => { project.disk.layers[0] = null },
+    project => { project.disk.layers[0].kind = 'moss' },
+    project => { delete project.disk.layers[0].timing },
+    project => { project.disk.paintAdd = [null] },
+    project => { project.disk.clock = 'x' },
+    project => { project.thickness = null },
+    project => { project.brush = null },
+    project => { project.phases = [null] },
+    project => { project.edges = [null] },
+    project => { project.version = 0 },
+  ]
+  for (const damage of damages) expect(changed(damage), String(damage)).toBe(damaged)
 })

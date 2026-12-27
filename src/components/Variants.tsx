@@ -9,10 +9,12 @@ import type { DiskSession } from '../lib/diskSession'
 type Mechanics = typeof DISK_DEFAULTS
 type Result = { value: number; label: string; done: number; snapshot?: DiskSnapshot; strain?: number; error?: string }
 
-export function Variants({ disk, source, mechanics, layers, onUse }: {
+export function Variants({ disk, source, mechanics, mmPerUnit, layers, onUse }: {
   disk: DiskSession
   source: { positions: Float32Array; indices: Uint32Array } | null
   mechanics: Mechanics
+  // Real millimeters in one of the solver's units, for the settings whose sliders are in mm.
+  mmPerUnit: number
   layers: GrowthLayer[]
   onUse: (snapshot: DiskSnapshot, mechanics: Mechanics, layers: GrowthLayer[]) => void
 }) {
@@ -48,7 +50,7 @@ export function Variants({ disk, source, mechanics, layers, onUse }: {
       return { value, layers: nextLayers, mechanics: nextMechanics }
     })
     setSettings(variants.map(({ mechanics, layers }) => ({ mechanics, layers })))
-    setResults(variants.map(({ value }) => ({ value, label: VARIED[effective].format(value), done: 0 })))
+    setResults(variants.map(({ value }) => ({ value, label: VARIED[effective].format(value, mmPerUnit), done: 0 })))
     workers.current = variants.map((variant, id) => {
       const worker = new Worker(new URL('../lib/variants.worker.ts', import.meta.url), { type: 'module' })
       worker.onmessage = ({ data }: MessageEvent<VariantMessage>) => setResults(current => current.map((result, i) => {
@@ -69,7 +71,7 @@ export function Variants({ disk, source, mechanics, layers, onUse }: {
   }
 
   return <section><h2>Explore variants</h2>
-    <p className="hint">Grow four versions from the current shape with one setting changed, then continue the one you like.</p>
+    <p className="hint">Grow four versions from the current shape that differ in one setting, then continue the one you like.</p>
     <label data-tip="Which setting changes between the four variants.">Vary
       <select value={effective} disabled={running} onChange={event => setParameter(event.currentTarget.value as Varied)}>
         {(Object.keys(VARIED) as Varied[]).map(key => <option key={key} value={key} disabled={unavailable(key)}>{VARIED[key].label}</option>)}
@@ -81,7 +83,7 @@ export function Variants({ disk, source, mechanics, layers, onUse }: {
       </select>
     </label>
     <button type="button" className="wide" disabled={running} onClick={() => void run()}
-      data-tip="Grow four versions from the current shape in the background, each with the chosen setting changed.">{running ? 'Growing variants…' : 'Grow 4 variants'}</button>
+      data-tip="Grow four versions from the current shape in the background, each with its own value of the chosen setting.">{running ? 'Growing variants…' : 'Grow 4 variants'}</button>
     {results.length > 0 && <div className="variant-grid">
       {results.map((result, i) => <figure key={i} className="variant">
         <canvas ref={element => { canvases.current[i] = element }} width={150} height={120} aria-label={`Variant with ${VARIED[effective].label} ${result.label}`} />

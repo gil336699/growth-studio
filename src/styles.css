@@ -12,15 +12,21 @@
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
 
   --tint: #007aff;
-  --tint-hover: #0a6de0;
-  --on-tint: #fff;
   --red: #ff3b30;
   --orange: #ff9500;
   --green: #34c759;
+  /* The system colors are made for fills and symbols. Words need more contrast, on them and in them: at least 4.5:1. */
+  --button: #0066d6;
+  --button-hover: #005bc0;
+  --on-button: #fff;
+  --tint-text: #0055b3;
+  --red-text: #b3261e;
+  --orange-text: #8a4b00;
+  --ring: #0071eb;
 
   --label: rgba(0, 0, 0, .86);
-  --label-2: rgba(60, 60, 67, .72);
-  --label-3: rgba(60, 60, 67, .42);
+  --label-2: rgba(60, 60, 67, .92);
+  --label-3: rgba(60, 60, 67, .62);
   --separator: rgba(60, 60, 67, .14);
   --well: rgba(118, 118, 128, .12);
   --well-strong: rgba(118, 118, 128, .22);
@@ -28,14 +34,14 @@
   --selected-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 0 0 .5px rgba(0, 0, 0, .05);
   --group: rgba(255, 255, 255, .5);
 
-  --glass: rgba(248, 250, 252, .56);
+  --glass: rgba(248, 250, 252, .62);
   --glass-dense: rgba(250, 251, 253, .84);
   --glass-rim: rgba(255, 255, 255, .75);
   --glass-line: rgba(0, 0, 0, .07);
   --glass-shadow: 0 14px 44px rgba(16, 24, 40, .16), 0 2px 6px rgba(16, 24, 40, .06);
   --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 34%);
   --glass-filter: blur(26px) saturate(1.7);
-  --chevrons: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14'%3E%3Cpath d='M1.5 5 4.5 2l3 3M1.5 9l3 3 3-3' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --chevrons: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14'%3E%3Cpath d='M1.5 5 4.5 2l3 3M1.5 9l3 3 3-3' fill='none' stroke='%237c7c82' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 
   --backdrop: radial-gradient(130% 100% at 50% 36%, #e3e8ee 0%, #bcc6d1 50%, #8f9cab 100%);
   --scrim: rgba(18, 22, 28, .26);
@@ -43,6 +49,9 @@
   --r-panel: 26px;
   --r-group: 14px;
   --r-control: 9px;
+  --thumb: 20px;
+  /* The least height that answers to a click, or to a finger on a touch screen. */
+  --target: 28px;
   --gap: 12px;
   --sidebar: 288px;
   --inspector: 276px;
@@ -51,20 +60,23 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --tint: #0a84ff;
-    --tint-hover: #3a9bff;
     --red: #ff453a;
     --orange: #ff9f0a;
     --green: #30d158;
+    --tint-text: #8cc6ff;
+    --red-text: #ff8a80;
+    --orange-text: #ff9f0a;
+    --ring: #4da3ff;
     --label: rgba(255, 255, 255, .92);
-    --label-2: rgba(235, 235, 245, .66);
-    --label-3: rgba(235, 235, 245, .36);
+    --label-2: rgba(235, 235, 245, .84);
+    --label-3: rgba(235, 235, 245, .5);
     --separator: rgba(255, 255, 255, .1);
     --well: rgba(118, 118, 128, .24);
     --well-strong: rgba(118, 118, 128, .38);
     --selected: rgba(255, 255, 255, .2);
     --selected-shadow: 0 1px 3px rgba(0, 0, 0, .3);
     --group: rgba(255, 255, 255, .05);
-    --glass: rgba(32, 35, 41, .5);
+    --glass: rgba(32, 35, 41, .76);
     --glass-dense: rgba(38, 41, 47, .88);
     --glass-rim: rgba(255, 255, 255, .16);
     --glass-line: rgba(255, 255, 255, .08);
@@ -83,10 +95,10 @@
   :root { --glass: rgb(36, 39, 45); --glass-dense: rgb(42, 45, 51); }
 }
 @media (prefers-contrast: more) {
-  :root { --glass: rgba(250, 251, 253, .94); --glass-line: rgba(0, 0, 0, .4); --separator: rgba(60, 60, 67, .4); --label-2: rgba(0, 0, 0, .78); }
+  :root { --glass: rgba(250, 251, 253, .94); --glass-line: rgba(0, 0, 0, .4); --separator: rgba(60, 60, 67, .4); --label-2: rgba(0, 0, 0, .8); --label-3: rgba(0, 0, 0, .7); }
 }
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-  :root { --glass: rgba(30, 32, 37, .96); --glass-line: rgba(255, 255, 255, .45); --separator: rgba(255, 255, 255, .35); --label-2: rgba(255, 255, 255, .82); }
+  :root { --glass: rgba(30, 32, 37, .96); --glass-line: rgba(255, 255, 255, .45); --separator: rgba(255, 255, 255, .35); --label-2: rgba(255, 255, 255, .86); --label-3: rgba(255, 255, 255, .7); }
 }
 
 * { box-sizing: border-box; }
@@ -145,17 +157,22 @@ button {
   background: var(--well); color: var(--label); font-size: 12.5px; font-weight: 600; cursor: pointer;
   transition: background-color .15s ease, transform .15s ease, box-shadow .15s ease;
 }
-button:hover:not(:disabled) { background: var(--well-strong); }
 button:active:not(:disabled) { transform: scale(.97); }
 button:disabled { cursor: default; opacity: .4; }
-button.primary { background: var(--tint); color: var(--on-tint); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 3px 10px color-mix(in srgb, var(--tint) 30%, transparent); }
-button.primary:hover:not(:disabled) { background: var(--tint-hover); }
+button.primary { background: var(--button); color: var(--on-button); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 3px 10px color-mix(in srgb, var(--button) 30%, transparent); }
 button.wide { width: 100%; margin-top: 10px; }
-button.danger { color: var(--red); }
-:focus-visible { outline: 3px solid color-mix(in srgb, var(--tint) 55%, transparent); outline-offset: 1px; }
+button.danger { color: var(--red-text); }
+/* Only where a pointer hovers: a touch screen leaves the look on after a tap. */
+@media (hover: hover) {
+  button:hover:not(:disabled) { background: var(--well-strong); }
+  button.primary:hover:not(:disabled) { background: var(--button-hover); }
+}
+:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
 
 label { display: grid; gap: 6px; margin-top: 14px; color: var(--label); font-size: 12.5px; }
 label > span { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* A switch row is clicked anywhere along it, so the row is the target. */
+label > span:has(> input[type='checkbox']) { min-height: var(--target); }
 label b { color: var(--label-2); font-weight: 500; font-variant-numeric: tabular-nums; }
 .hint { margin-top: 8px; color: var(--label-2); font-size: 12px; line-height: 1.4; }
 
@@ -167,15 +184,16 @@ select {
 select:hover { background-color: var(--well-strong); }
 label > select { width: 100%; }
 .number-input { width: 100%; min-height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-control); background: var(--well); color: var(--label); }
-.number-input::placeholder { color: var(--label-3); }
+.number-input::placeholder { color: var(--label-2); }
 
-/* Sliders: a thin track filled with tint up to a white knob. */
-input[type='range'] { width: 100%; height: 22px; margin: 0; background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none; }
+/* Sliders: a thin track filled with tint up to a white knob. They take 22 px of room, or --slider-room, and answer to
+   --target around it. */
+input[type='range'] { width: 100%; height: var(--target); margin: calc((var(--slider-room, 22px) - var(--target)) / 2) 0; background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none; }
 input[type='range']::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--tint) 0 var(--fill, 0%), var(--well-strong) var(--fill, 0%) 100%); }
-input[type='range']::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; background: #fff; box-shadow: 0 .5px 4px rgba(0, 0, 0, .28), 0 0 0 .5px rgba(0, 0, 0, .06); -webkit-appearance: none; appearance: none; }
+input[type='range']::-webkit-slider-thumb { width: var(--thumb); height: var(--thumb); margin-top: calc(2px - var(--thumb) / 2); border-radius: 50%; background: #fff; box-shadow: 0 .5px 4px rgba(0, 0, 0, .28), 0 0 0 .5px rgba(0, 0, 0, .06); -webkit-appearance: none; appearance: none; }
 input[type='range']::-moz-range-track { height: 4px; border-radius: 2px; background: var(--well-strong); }
 input[type='range']::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--tint); }
-input[type='range']::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 .5px 4px rgba(0, 0, 0, .28); }
+input[type='range']::-moz-range-thumb { width: var(--thumb); height: var(--thumb); border: 0; border-radius: 50%; background: #fff; box-shadow: 0 .5px 4px rgba(0, 0, 0, .28); }
 input[type='range']:disabled { cursor: default; opacity: .45; }
 
 /* Switches for checkboxes and layer visibility. */
@@ -203,11 +221,11 @@ h2 + .button-row, .model-card .button-row { margin-top: 0; }
 /* The print card's loops chosen with the Edges tool. */
 .edge-choice { display: grid; gap: 6px; padding: 8px 10px; border-radius: var(--r-group); background: var(--group); box-shadow: inset 0 0 0 .5px var(--separator); }
 .edge-choice-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; }
-.edge-choice-head button { min-height: 24px; padding: 0 10px; font-size: 12px; }
+.edge-choice-head button { min-height: var(--target); padding: 0 10px; font-size: 12px; }
 .edge-choice .hint { margin-top: 0; }
 .edge-choice label { margin-top: 0; }
 .button-row[role='group'] { gap: 0; padding: 2px; border-radius: 999px; background: var(--well); }
-.button-row[role='group'] button { min-height: 26px; background: transparent; font-weight: 500; }
+.button-row[role='group'] button { min-height: var(--target); background: transparent; font-weight: 500; }
 .button-row[role='group'] button[aria-pressed='true'] { background: var(--selected); box-shadow: var(--selected-shadow); font-weight: 600; }
 
 details > summary {
@@ -228,6 +246,7 @@ details[open] > summary::after { transform: rotate(45deg); }
 .eyebrow { color: var(--label-2); font-size: 11px; font-weight: 600; }
 .side-panel .model-card h2 { margin: 2px 0 1px; overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
 .model-card > .hint { margin: 0 0 10px; }
+.model-card > .hint.credit { margin: 10px 0 0; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
 /* The three starting surfaces: the two built in side by side, then Upload STL across the card. */
 .model-card .start-row + .start-row { margin-top: 8px; }
@@ -239,8 +258,8 @@ details[open] > summary::after { transform: rotate(45deg); }
 
 .tab-list { flex: none; display: flex; margin: 2px 14px 0; padding: 2px; border-radius: 999px; background: var(--well); }
 .inspector .tab-list { margin-top: 14px; }
-.tab-list [role='tab'] { flex: 1; min-height: 28px; padding: 0 6px; background: transparent; font-weight: 500; }
-.tab-list [role='tab']:hover:not(:disabled) { background: transparent; }
+.tab-list [role='tab'] { flex: 1; min-height: var(--target); padding: 0 6px; background: transparent; font-weight: 500; }
+.tab-list [role='tab'][aria-selected='false']:hover { background: transparent; }
 .tab-list [role='tab'][aria-selected='true'] { background: var(--selected); box-shadow: var(--selected-shadow); font-weight: 600; }
 .tab-badge { width: 6px; height: 6px; border-radius: 50%; background: var(--tint); }
 .tab-panel {
@@ -267,24 +286,30 @@ details[open] > summary::after { transform: rotate(45deg); }
 .layer-list b { color: var(--label-2); font-weight: 500; font-variant-numeric: tabular-nums; }
 .add-layer { display: grid; gap: 6px; margin-top: 12px; color: var(--label-2); font-size: 12px; }
 .add-layer > div { display: flex; flex-wrap: wrap; gap: 6px; }
-.add-layer button { flex: 1 1 auto; min-height: 28px; padding: 0 10px; font-weight: 500; white-space: nowrap; }
-.add-layer button span { color: var(--tint); font-size: 14px; }
+.add-layer button { flex: 1 1 auto; min-height: var(--target); padding: 0 10px; font-weight: 500; white-space: nowrap; }
+.add-layer button span { color: var(--tint-text); font-size: 14px; }
 .layer-editor { margin-top: 12px; padding: 12px; border-radius: var(--r-group); background: var(--group); }
 .layer-editor > label:first-child { margin-top: 0; }
 .layer-timing { margin-top: 10px; }
 .layer-timing > summary { font: 600 12.5px var(--font-text); }
 .timing-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.key-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 38px 26px; align-items: center; gap: 6px; margin-top: 6px; }
+.key-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 38px var(--target); align-items: center; gap: 6px; margin-top: 6px; }
 .key-row b { color: var(--label-2); font-size: 12px; font-variant-numeric: tabular-nums; }
-.key-row button, .phase-chip button { width: 26px; min-height: 26px; padding: 0; }
+.key-row button, .phase-chip button { width: var(--target); min-height: var(--target); padding: 0; }
 .timing-curve { display: block; width: 100%; height: 36px; margin-top: 8px; color: var(--tint); }
-.timing-curve text { fill: var(--label-3); font-size: 10px; }
+.timing-curve text { fill: var(--label-2); font-size: 10px; }
 
 .inspector dl { font-size: 12.5px; }
 .inspector dl div { display: flex; justify-content: space-between; gap: 8px; padding: 9px 12px; }
 .inspector dt { color: var(--label-2); }
 .inspector dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-dt[data-tip], .bar-segment > span[data-tip] { cursor: help; text-decoration: underline dotted var(--label-3); text-underline-offset: 3px; }
+/* A term is a button without the look of one. In a list its whole row answers to a tap. */
+button.term, .bar-segment button.term { display: inline; min-height: 0; padding: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left;
+  cursor: help; text-decoration: underline dotted var(--label-3); text-underline-offset: 3px; }
+button.term:hover:not(:disabled) { background: none; }
+button.term:active:not(:disabled) { transform: none; }
+.inspector dl div { position: relative; }
+.inspector dt > .term::after { content: ''; position: absolute; inset: 0; }
 
 .preset-list-compact { display: grid; }
 .preset-row { min-height: 0; display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; justify-content: stretch; gap: 10px; padding: 9px 12px; border-radius: 0; background: transparent; font-weight: 400; text-align: left; }
@@ -297,27 +322,29 @@ dt[data-tip], .bar-segment > span[data-tip] { cursor: help; text-decoration: und
 .variant { margin: 0; overflow: hidden; border-radius: var(--r-group); background: var(--group); }
 .variant canvas { display: block; width: 100%; height: auto; }
 .variant figcaption { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; font-size: 12px; }
-.variant figcaption button { min-height: 24px; padding: 0 10px; }
+.variant figcaption button { min-height: var(--target); padding: 0 10px; }
 
 /* Floating bars over the 3D view. */
 .viewport-bars { display: grid; justify-items: start; gap: 8px; pointer-events: none; }
 .viewport-bar-row { justify-self: stretch; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .floating-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px; border-radius: 999px; pointer-events: auto; }
 .floating-bar button { min-height: 30px; padding: 0 12px; background: transparent; font-weight: 500; }
-.floating-bar button:hover:not(:disabled) { background: var(--well); }
-.floating-bar button[aria-pressed='true'] { background: var(--selected); box-shadow: var(--selected-shadow); font-weight: 600; }
+@media (hover: hover) { .floating-bar button:hover:not(:disabled) { background: var(--well); } }
+.floating-bar button[aria-pressed='true'], .floating-bar button[aria-pressed='true']:hover:not(:disabled) { background: var(--selected); box-shadow: var(--selected-shadow); font-weight: 600; }
 .bar-divider { width: 1px; align-self: stretch; margin: 6px 4px; background: var(--separator); }
 .floating-bar.brush-bar { gap: 6px 16px; padding: 8px 16px 10px; border-radius: 22px; }
 .floating-bar.print-bar { gap: 6px 16px; padding: 8px 16px 10px; border-radius: 22px; }
 .print-readout { font-size: 12px; color: var(--label-2); }
-.bar-slider { width: 112px; gap: 2px; margin: 0; color: var(--label-2); font-size: 11.5px; }
+.bar-slider { --slider-room: 18px; width: 112px; gap: 2px; margin: 0; color: var(--label-2); font-size: 11.5px; }
 .bar-slider b { color: var(--label); }
-.bar-slider input[type='range'] { height: 18px; }
 .bar-segment { display: grid; gap: 3px; color: var(--label-2); font-size: 11.5px; }
 .bar-segment > div { display: flex; padding: 2px; border-radius: 999px; background: var(--well); }
-.floating-bar .bar-segment button { min-height: 24px; padding: 0 10px; font-size: 12px; }
+.floating-bar .bar-segment > div button { min-height: var(--target); padding: 0 10px; font-size: 12px; }
+/* The word above the choices takes a tap a little around it too. */
+.bar-segment .term { position: relative; }
+.bar-segment .term::after { content: ''; position: absolute; inset: -12px -8px -3px; }
 .floating-bar.placing-bar { gap: 10px; padding: 4px 4px 4px 14px; font-weight: 500; }
-.floating-bar.placing-bar button, .floating-bar.placing-bar button:hover:not(:disabled) { background: var(--tint); color: var(--on-tint); }
+.floating-bar.placing-bar button, .floating-bar.placing-bar button:hover:not(:disabled) { background: var(--button); color: var(--on-button); }
 .bar-select { display: flex; align-items: center; gap: 6px; margin: 0 2px 0 8px; color: var(--label-2); font-size: 11.5px; }
 .bar-select select { border-radius: 999px; }
 @media (max-width: 1399px) {
@@ -340,14 +367,15 @@ dt[data-tip], .bar-segment > span[data-tip] { cursor: help; text-decoration: und
   padding: 5px 11px; border-radius: 999px; background: var(--glass); color: var(--label-2); font-size: 11.5px;
   -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter);
 }
+/* The rest lets a drag through to the model. */
+.view-caption [data-tip] { pointer-events: auto; }
 .field-key::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #e63c37; }
 .field-key.key-growth::before { background: #5b4bd6; }
 .field-key.key-contact::before { background: #e0a100; }
 .field-key.key-crossing::before { background: #ff2d95; }
-/* The print check's legend, in the colors of Gil's Parametric Viewer. */
-/* Each item keeps its dot and words on one line. */
-.print-legend i { font-style: normal; white-space: nowrap; margin-left: 10px; }
-.print-legend i:first-child { margin-left: 0; }
+/* The print check's legend, in the colors of Gil's Parametric Viewer. Each item keeps its dot and words on one line. */
+.view-caption .print-legend { display: flex; flex-wrap: wrap; column-gap: 10px; }
+.print-legend i { font-style: normal; white-space: nowrap; }
 .print-legend i::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; }
 .print-legend .printable::before { background: #4cc38a; }
 .print-legend .marginal::before { background: #f2c23b; }
@@ -362,26 +390,27 @@ dt[data-tip], .bar-segment > span[data-tip] { cursor: help; text-decoration: und
 /* Up to two lines, which fit beside the 32 px playback buttons, so a longer message isn't cut off. */
 .timeline-status { flex: 1; min-width: 0; padding: 0 4px; overflow: hidden; color: var(--label-2); font-size: 12px; line-height: 15px;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; text-wrap: balance; }
-.playback-status[data-warning='true'] { color: var(--orange); font-weight: 600; }
-.phases-toggle { flex: none; min-height: 28px; padding: 0 12px; font-weight: 500; }
-.chevron { color: var(--label-3); font-size: 9px; }
-.timeline-marks { display: block; width: 100%; height: 12px; margin-top: 8px; }
-.timeline-marks line { stroke: var(--separator); stroke-width: 1; }
-.timeline-marks rect { fill: var(--label-3); }
-.timeline-marks rect.current { fill: var(--tint); }
-.timeline-controls { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
-.timeline-controls input[type='range'] { flex: 1; }
-.timeline-controls button { min-height: 28px; }
+.playback-status[data-warning='true'] { color: var(--orange-text); font-weight: 600; }
+.phases-toggle { flex: none; min-height: var(--target); padding: 0 12px; font-weight: 500; }
+/* It points where the phases open: up from a dock at the bottom of the 3D view, down from one below it. */
+.chevron { width: 6px; height: 6px; margin: 3px 0 0 2px; border: solid var(--label-3); border-width: 1.8px 0 0 1.8px; transform: rotate(45deg); }
+[aria-expanded='true'] > .chevron { margin-top: -3px; transform: rotate(225deg); }
+.timeline-controls { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+/* The snapshots' marks stand behind the scrubber's track, inset by half a thumb as the thumb's middle is. */
+.timeline-scrub { position: relative; flex: 1; min-width: 0; display: grid; }
+.timeline-scrub input[type='range'] { position: relative; }
+.timeline-marks { position: absolute; top: calc(50% - 6px); left: calc(var(--thumb) / 2); width: calc(100% - var(--thumb)); height: 12px; overflow: visible; }
+.timeline-marks rect { fill: var(--label-3); transform: translateX(-1px); }
+.timeline-controls button { min-height: var(--target); }
 .timeline-readout { min-width: 64px; color: var(--label-2); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
-.timeline-note { margin-top: 6px; color: var(--label-2); font-size: 12px; }
 .phases { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--separator); }
 .phases .hint { margin: 0 0 8px; }
 .phase-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .phase-chip { display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: 999px; background: var(--well); }
-.phase-chip select { min-height: 26px; border-radius: 999px; background-color: var(--selected); }
-.phase-chip .number-input { width: 64px; min-height: 26px; border-radius: 999px; background: var(--selected); }
-.phase-now { padding-right: 8px; color: var(--tint); font-size: 11px; }
-.phases > button { min-height: 28px; }
+.phase-chip select { min-height: var(--target); border-radius: 999px; background-color: var(--selected); }
+.phase-chip .number-input { width: 64px; min-height: var(--target); border-radius: 999px; background: var(--selected); }
+.phase-now { padding-right: 8px; color: var(--tint-text); font-size: 11px; }
+.phases > button { min-height: var(--target); }
 
 /* Tooltip and dialogs sit above everything, on denser glass. */
 .app-tooltip {
@@ -397,7 +426,7 @@ dt[data-tip], .bar-segment > span[data-tip] { cursor: help; text-decoration: und
 kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: var(--well); font: 600 12px var(--font-text); }
 .help-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: var(--scrim); }
 .help-card {
-  width: min(420px, 92vw); padding: 22px; border: 1px solid var(--glass-line); border-radius: 28px; background: var(--glass-dense);
+  width: min(420px, 92vw); max-height: calc(100dvh - 24px); overflow: auto; padding: 22px; border: 1px solid var(--glass-line); border-radius: 28px; background: var(--glass-dense);
   -webkit-backdrop-filter: blur(30px) saturate(1.8); backdrop-filter: blur(30px) saturate(1.8);
   box-shadow: inset 0 1px 0 var(--glass-rim), 0 24px 60px rgba(0, 0, 0, .3); color: var(--label);
 }
@@ -430,44 +459,56 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   .tab-panel { flex: none; -webkit-mask-image: none; mask-image: none; }
 }
 
-/* Phones: one column, with a taller 3D view and display options hidden while brushing. */
+/* Phones: one column, and the 3D view keeps most of the screen to itself. Only the tools and the captions stand over it.
+   What the tools set, the dock, and the quick start come below it, each in a row of its own, in this order. */
 @media (max-width: 599px) {
-  /* The dock covers the middle of the view here, so the card about a failed view takes the place of the tools above it,
-     which do nothing without a view. */
-  .studio:has(.view-failed) :is(.viewport-bars, .view-caption) { visibility: hidden; }
-  .stage:has(.view-failed) { z-index: 2; pointer-events: none; }
-  .view-failed { inset: 10px 0 auto; pointer-events: auto; }
-  .studio { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto max-content auto auto; grid-template-areas: "brand" "center" "sidebar" "inspector"; }
-  .center { min-height: 76dvh; }
+  .studio { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: max-content; grid-template-areas: "brand" "view"; }
+  .center, .viewport-bars, .dock { display: contents; }
+  .stage, .viewport-bar-row, .view-caption { grid-area: view; }
+  /* svh: with dvh, the view would change size each time scrolling folds the browser's own bars away. */
+  .stage { height: 60vh; height: 60svh; }
+  .viewport-bar-row, .view-caption { z-index: 1; margin: 10px; }
+  .viewport-bar-row { align-self: start; flex-direction: column; flex-wrap: nowrap; min-width: 0; }
+  .view-caption { align-self: end; }
+  .viewport-bars > .floating-bar { order: 1; }
+  .timeline { order: 2; }
+  .quick-start { order: 3; width: auto; }
+  .sidebar { grid-area: auto; order: 4; }
+  .inspector { grid-area: auto; order: 5; }
+  /* The tools do nothing without a view, and would cover the card about it. */
+  .studio:has(.view-failed) :is(.viewport-bar-row, .view-caption) { visibility: hidden; }
   .viewport-bars:has(.brush-bar) .view-bar { display: none; }
-  .bar-slider { width: 96px; }
-  /* Each bar keeps to one line and scrolls sideways if it must, instead of wrapping over the model. */
-  .viewport-bar-row { flex-direction: column; flex-wrap: nowrap; min-width: 0; }
-  .floating-bar { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .floating-bar::-webkit-scrollbar { display: none; }
-  .floating-bar > * { flex: none; }
-  /* The print check's readout goes under its slider instead of scrolling out of sight. */
-  .floating-bar.print-bar { flex-wrap: wrap; overflow-x: visible; }
-  .floating-bar.print-bar > .print-readout { flex: 1 1 100%; }
-  /* The Edges tool's hint is a sentence: it wraps, so its Done button stays in sight. */
-  .floating-bar.edges-bar { flex-wrap: wrap; overflow-x: visible; border-radius: 22px; }
-  .floating-bar.edges-bar > span { flex: 1 1 0; min-width: 0; }
+  /* A bar over the view keeps to one line, and scrolls sideways if it must, instead of wrapping over the model. */
+  .viewport-bar-row > .floating-bar { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .viewport-bar-row > .floating-bar::-webkit-scrollbar { display: none; }
+  .viewport-bar-row > .floating-bar > * { flex: none; }
+  .viewport-bar-row > .floating-bar button { padding: 0 10px; }
+  /* A bar below it wraps. Its sliders share the first line. */
+  .bar-slider { flex: 1 1 84px; width: auto; min-width: 0; }
+  .brush-bar > button { margin-left: auto; }
+  .phases-toggle .chevron { margin-top: -3px; transform: rotate(225deg); }
+  .phases-toggle[aria-expanded='true'] .chevron { margin-top: 3px; transform: rotate(45deg); }
+  .print-bar > .print-readout { flex: 1 1 100%; }
+  .placing-bar { justify-content: space-between; flex-wrap: nowrap; border-radius: 22px; }
   /* The status and the scrubber each get a full line. */
   .timeline-head, .timeline-controls { flex-wrap: wrap; }
   .timeline-status { order: 5; flex-basis: 100%; padding: 4px 4px 0; }
-  .timeline-controls input[type='range'] { flex: 1 1 100%; }
+  .timeline-scrub { flex: 1 1 100%; }
   .timeline-readout { flex: 1; text-align: left; }
 }
 
-/* Larger targets for touch, at least 44 px for the main controls as in Apple's guidelines. The selectors match
-   the specific desktop rules so they win over them. */
+/* Targets for fingers: at least 44 px, as in Apple's guidelines. The selectors match the desktop rules that set a height
+   of their own, so they win over them. */
 @media (pointer: coarse) {
-  button, .transport button, .phases-toggle, .timeline-controls button { min-height: 44px; }
+  :root { --target: 44px; }
+  button, .transport button, .floating-bar button, .quick-start button, .confirm-actions button { min-height: 44px; }
   .icon-button, .transport button:has(.compact-label) { width: 44px; min-width: 44px; }
-  .floating-bar button, .tab-list [role='tab'], .button-row[role='group'] button { min-height: 40px; }
-  select, .number-input { min-height: 40px; }
-  /* A switch row is tapped anywhere along it, so the row is the target. */
-  label > span:has(> input[type='checkbox']) { min-height: 40px; }
+  select, .number-input, details > summary { min-height: 44px; }
+  .bar-segment > div button { min-width: 44px; }
+  /* A row of numbers answers to a tap with what its word means. */
+  .inspector dl div { min-height: 44px; align-items: center; }
+  /* Two rows of settings under a finger. */
+  .floating-bar.brush-bar, .floating-bar.print-bar { row-gap: 12px; }
 }
 
 /* On the narrowest phones the gesture hint would take two lines over the model; the field key stays. */
@@ -476,5 +517,16 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before { transition: none !important; }
+  *, *::before, *::after { transition: none !important; }
+}
+
+/* More contrast: each control that is a shape shows its edge, and so does the choice made in a group. */
+@media (prefers-contrast: more) {
+  button:not(.term, .primary, .preset-row, .layer-eye, .layer-name, [role='tab']), select, .number-input,
+  input[type='checkbox'], .switch, .tab-list, .bar-segment > div { box-shadow: inset 0 0 0 1px var(--label-2); }
+  .button-row[role='group'] button[aria-pressed='false'], .floating-bar button:not([aria-pressed='true']) { box-shadow: none; }
+  .button-row[role='group'], .tab-list, .tab-list [role='tab'][aria-selected='true'],
+  .button-row[role='group'] button[aria-pressed='true'], .floating-bar button[aria-pressed='true'] { box-shadow: inset 0 0 0 1px var(--label-2); }
+  input[type='range']::-webkit-slider-runnable-track { box-shadow: 0 0 0 1px var(--label-2); }
+  input[type='range']::-moz-range-track { box-shadow: 0 0 0 1px var(--label-2); }
 }

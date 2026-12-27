@@ -36,10 +36,11 @@ function bounds(points: ArrayLike<number>) {
   return high.map((value, axis) => value - low[axis])
 }
 
-// Size relative to the starting shape, and dimensions in millimeters for an STL (Y-up solver axes to X, Y, Z).
+// Size relative to the starting shape, the shape's extent in solver units, and its dimensions in millimeters for an STL
+// (Y-up solver axes to X, Y, Z).
 export function formSize(positions: ArrayLike<number>, rest: ArrayLike<number>, scale?: number) {
   const now = bounds(positions), start = bounds(rest)
   const multiple = Math.hypot(...now) / (Math.hypot(...start) || 1)
   const millimeters = scale ? [now[0] * scale, now[2] * scale, now[1] * scale] : null
-  return { multiple, millimeters }
+  return { multiple, extent: now, millimeters }
 }

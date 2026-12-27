@@ -5,8 +5,9 @@ const SHOW_DELAY = 350
 const WARM_WINDOW = 500
 
 // One tooltip for the whole app. Any element with a data-tip attribute shows it on hover, after a short delay,
-// or right away on keyboard focus. data-key adds a shortcut chip. While a tooltip is shown, the focused or hovered
-// control is linked to it with aria-describedby, so screen readers announce the description too.
+// or right away on keyboard focus. A term (components/Term) shows it when it's clicked or tapped too. data-key adds a
+// shortcut chip. While a tooltip is shown, the focused or hovered control is linked to it with aria-describedby, so
+// screen readers announce the description too.
 export function TooltipLayer() {
   useEffect(() => {
     const tip = document.createElement('div')
@@ -32,8 +33,20 @@ export function TooltipLayer() {
       else described.removeAttribute('aria-describedby')
       described = null
     }
+    // What a control says can change while its tooltip shows, as Step's does when its steps are done.
+    const changed = new MutationObserver(() => {
+      if (!anchor?.dataset.tip) { hide(); return }
+      fill(anchor)
+      place(anchor)
+    })
+    const fill = (element: HTMLElement) => {
+      text.textContent = element.dataset.tip ?? ''
+      key.textContent = element.dataset.key ?? ''
+      key.hidden = !element.dataset.key
+    }
     const hide = () => {
       window.clearTimeout(timer)
+      changed.disconnect()
       if (anchor) warmUntil = Date.now() + WARM_WINDOW
       anchor = null
       unlink()
@@ -51,13 +64,12 @@ export function TooltipLayer() {
       tip.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`
     }
     const show = (element: HTMLElement, describe: HTMLElement, how: typeof mode) => {
-      const description = element.dataset.tip
-      if (!description || !element.isConnected) return
+      if (!element.dataset.tip || !element.isConnected) return
       anchor = element
       mode = how
-      text.textContent = description
-      key.textContent = element.dataset.key ?? ''
-      key.hidden = !element.dataset.key
+      fill(element)
+      changed.disconnect()
+      changed.observe(element, { attributes: true, attributeFilter: ['data-tip', 'data-key'] })
       unlink()
       described = describe
       previousDescribedBy = describe.getAttribute('aria-describedby')
@@ -89,6 +101,17 @@ export function TooltipLayer() {
       if (element) show(element, target, 'focus')
     }
     const onBlur = () => { if (anchor && mode === 'focus') hide() }
+    const onClick = (event: MouseEvent) => {
+      const term = event.target instanceof Element ? event.target.closest<HTMLElement>('.term[data-tip]') : null
+      if (term) { window.clearTimeout(timer); show(term, term, 'focus') }
+    }
+    // Tab scrolls to a control that is out of sight, so its tooltip goes along. Any other scrolling closes it.
+    const onScroll = () => {
+      if (!anchor || mode !== 'focus') { hide(); return }
+      const box = anchor.getBoundingClientRect(), at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+      if (at && (anchor.contains(at) || at.contains(anchor))) place(anchor)
+      else hide()
+    }
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') hide() }
 
     document.addEventListener('pointerover', onOver)
@@ -97,7 +120,8 @@ export function TooltipLayer() {
     document.addEventListener('focusin', onFocus)
     document.addEventListener('focusout', onBlur)
     document.addEventListener('keydown', onKey, true)
-    document.addEventListener('scroll', hide, true)
+    document.addEventListener('click', onClick)
+    document.addEventListener('scroll', onScroll, true)
     window.addEventListener('blur', hide)
     window.addEventListener('resize', hide)
     return () => {
@@ -108,7 +132,8 @@ export function TooltipLayer() {
       document.removeEventListener('focusin', onFocus)
       document.removeEventListener('focusout', onBlur)
       document.removeEventListener('keydown', onKey, true)
-      document.removeEventListener('scroll', hide, true)
+      document.removeEventListener('click', onClick)
+      document.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('blur', hide)
       window.removeEventListener('resize', hide)
       tip.remove()

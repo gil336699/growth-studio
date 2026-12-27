@@ -2,6 +2,8 @@ import type { BrushSettings, DiskView, Overlay } from '../lib/diskProject'
 import { PRINT_ANGLE_RANGE } from '../lib/printCheck'
 import { rangeFill } from '../lib/rangeFill'
 import type { Tool } from '../lib/tools'
+import { useMediaQuery } from '../lib/useMediaQuery'
+import { Term } from './Term'
 
 type Props = {
   tool: Tool
@@ -13,6 +15,8 @@ type Props = {
   // The print check's support angle and what it counted, shown while the Print check color is on.
   printAngle: number
   printReadout: string
+  // Whether the shape is still changing, when a screen reader would read every new count out.
+  changing: boolean
   onPrintAngle: (angle: number) => void
   onBelow: () => void
   // What a point or line tool is placing, shown with a Done button.
@@ -32,7 +36,7 @@ type Props = {
 const TOOLS = [
   ['orbit', 'Orbit', 'O', 'Drag to turn the view, right-drag to pan, and scroll to zoom.'],
   ['paint', 'Paint', 'B', 'Brush growth onto the model. Works while it grows, and pen pressure sets strength.'],
-  ['erase', 'Erase', 'E', 'Remove paint, then block other layers wherever you brush.'],
+  ['erase', 'Erase', 'E', 'Remove paint and block the other layers wherever you brush. To take back paint only, use Undo.'],
   ['smooth', 'Smooth', 'S', 'Soften the edges of painted growth.'],
   ['edges', 'Edges', 'D', 'Click an edge of the starting shape to choose just its loop, to keep sharp or round on the print. Shift-click adds a loop, Option-click removes one.'],
 ] as const
@@ -52,6 +56,10 @@ export function ViewportBars(props: Props) {
   const { tool, brush } = props
   const brushing = tool === 'paint' || tool === 'erase' || tool === 'smooth'
   const set = (patch: Partial<BrushSettings>) => props.onBrush({ ...brush, ...patch })
+  // On a phone the tools fill their bar, so Undo stands with the brush's settings, where the finger is.
+  const phone = useMediaQuery('(max-width: 599px)')
+  const undo = <button type="button" disabled={!props.canUndo} aria-label="Undo brush stroke" data-key="⌘Z"
+    data-tip={props.canUndo ? 'Undo the last brush stroke.' : 'No brush strokes to undo yet.'} onClick={props.onUndo}>Undo</button>
   return <div className="viewport-bars">
     <div className="viewport-bar-row">
       <div className="floating-bar glass" role="group" aria-label="Viewport tools">
@@ -61,9 +69,7 @@ export function ViewportBars(props: Props) {
             data-tip={off ? 'Edges are for an uploaded STL: the built-in brain and the default disk have no designed edges.' : title}
             onClick={() => props.onTool(value)}>{label}</button>
         })}
-        <span className="bar-divider" aria-hidden="true" />
-        <button type="button" disabled={!props.canUndo} aria-label="Undo brush stroke" data-key="⌘Z"
-          data-tip={props.canUndo ? 'Undo the last brush stroke.' : 'No brush strokes to undo yet.'} onClick={props.onUndo}>Undo</button>
+        {!phone && <><span className="bar-divider" aria-hidden="true" />{undo}</>}
       </div>
       <div className="floating-bar glass view-bar" role="group" aria-label="Display">
         <label className="bar-select" data-key="G"
@@ -73,7 +79,7 @@ export function ViewportBars(props: Props) {
           </select>
         </label>
         <label className="bar-select" data-key="1–4"
-          data-tip="Show the surface smooth, as simulation triangles, as Voronoi cells, or as retriangulated cells."><span aria-hidden="true">Mesh</span>
+          data-tip="What is drawn on the surface. Surface: no lines. Triangles: the mesh that grows. Voronoi: the cells around its points. Cell fans: those cells, with lines to their centers."><span aria-hidden="true">Mesh</span>
           <select aria-label="Mesh view" value={props.view} onChange={event => props.onView(event.currentTarget.value as DiskView)}>
             <option value="smooth">Surface</option><option value="triangles">Triangles</option><option value="cells">Voronoi</option><option value="fans">Cell fans</option>
           </select>
@@ -90,21 +96,22 @@ export function ViewportBars(props: Props) {
       <BarSlider label="Hardness" value={brush.hardness} display={percent(brush.hardness)} min={0} max={0.95} step={0.05}
         title="Soft brushes fade toward the edge. Hard brushes paint evenly to the inner ring." onChange={hardness => set({ hardness })} />
       <div className="bar-segment" role="group" aria-labelledby="symmetry-label">
-        <span id="symmetry-label" data-tip="Repeat each stroke: mirrored across the vertical axis, or around it.">Symmetry</span>
+        <span id="symmetry-label"><Term tip="Repeat each stroke: mirrored across an upright plane through the middle, or around the vertical axis.">Symmetry</Term></span>
         <div>
           {(['off', 'mirror', 'radial'] as const).map(value => <button key={value} type="button" aria-pressed={brush.symmetry === value}
-            data-tip={value === 'off' ? 'Paint one place.' : value === 'mirror' ? 'Mirror strokes across the vertical axis.' : 'Repeat strokes around the vertical axis.'}
+            data-tip={value === 'off' ? 'Paint one place.' : value === 'mirror' ? 'Mirror strokes across an upright plane through the middle.' : 'Repeat strokes around the vertical axis.'}
             onClick={() => set({ symmetry: value })}>{value === 'off' ? 'Off' : value === 'mirror' ? 'Mirror' : 'Radial'}</button>)}
         </div>
       </div>
       {brush.symmetry === 'radial' && <BarSlider label="Copies" value={brush.copies} display={String(brush.copies)} min={2} max={12} step={1}
         title="How many times a stroke repeats around the model." onChange={copies => set({ copies })} />}
+      {phone && undo}
     </div>}
     {props.overlay === 'print' && <div className="floating-bar glass print-bar" role="group" aria-label="Print check">
       <BarSlider label="Support angle" value={props.printAngle} display={`${props.printAngle}°`} min={PRINT_ANGLE_RANGE[0]} max={PRINT_ANGLE_RANGE[1]} step={1}
         title="Surfaces that face down and lean out flatter than this, counted up from the bed, need support. 30° is Bambu Studio's default, 45° the classic rule." onChange={props.onPrintAngle} />
       <button type="button" data-tip="Turn the view to look at the model from below, where supports go. Frame turns it back." onClick={props.onBelow}>From below</button>
-      <span className="print-readout" role="status" data-tip="Counted on the surface in the 3D view: the solid or outer layer when it's shown, otherwise the sheet, as a wall with two sides. A slicer may differ a little: it skips small overhangs, and adds supports only when they're switched on.">{props.printReadout}</span>
+      <span className="print-readout" role={props.changing ? undefined : 'status'} data-tip="Counted on the surface in the 3D view: the wall or print solid when it's shown, otherwise the sheet, as a wall with two sides. A slicer may differ a little: it skips small overhangs, and adds supports only when they're switched on.">{props.printReadout}</span>
     </div>}
     {props.edgesHint && <div className="floating-bar glass placing-bar edges-bar" role="group" aria-label="Edges">
       <span role="status">{props.edgesHint}</span>

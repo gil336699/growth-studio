@@ -40,7 +40,7 @@ export function readGrowthStl(buffer: ArrayBuffer, name: string): GrowthStlSourc
     }
     const positions = Float32Array.from(vertices.array)
     welded.dispose()
-    if (!faces.length) throw new Error('No usable surface triangles were found.')
+    if (!faces.length) throw new Error('None of its triangles has any area. Export it again from your CAD tool.')
     return { name, scale: model.radius, sourceCenter: model.sourceCenter, positions, indices: Uint32Array.from(faces) }
   } finally {
     source.dispose()

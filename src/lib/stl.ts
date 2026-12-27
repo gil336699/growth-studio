@@ -6,42 +6,79 @@ import { analyzeMeshTopology } from './meshTopology'
 
 export class StlImportError extends Error {}
 
-// Triangle count from the file size and header, without parsing: exact for binary STL, estimated for ASCII.
-export function stlTriangleCount(buffer: ArrayBuffer) {
-  if (buffer.byteLength >= 84) {
-    const count = new DataView(buffer).getUint32(80, true)
-    if (84 + count * 50 === buffer.byteLength) return count
+// How often a word stands in a file's bytes.
+function countWord(buffer: ArrayBuffer, word: string) {
+  const bytes = new Uint8Array(buffer), letters = [...word].map(letter => letter.charCodeAt(0)), last = letters.length - 1
+  let count = 0
+  // From each place its last letter could be, on by one letter past a match and by one byte otherwise.
+  for (let i = last; i < bytes.length; i++) {
+    if (bytes[i] !== letters[last]) continue
+    let k = last - 1
+    while (k >= 0 && bytes[i - last + k] === letters[k]) k--
+    if (k < 0) count++
   }
-  return Math.round(buffer.byteLength / 250)
+  return count
+}
+
+// What a file says it holds, told apart as three.js's loader does: binary if its size fits the count in its header, and
+// otherwise text if "solid" stands within its first few bytes.
+function stlContents(buffer: ArrayBuffer): { text: boolean; says: number; holds: number } {
+  const says = buffer.byteLength >= 84 ? new DataView(buffer).getUint32(80, true) : 0
+  const start = String.fromCharCode(...new Uint8Array(buffer, 0, Math.min(10, buffer.byteLength)))
+  if (84 + says * 50 !== buffer.byteLength && /^.{0,4}solid/s.test(start)) {
+    const facets = countWord(buffer, 'endfacet')
+    return { text: true, says: facets, holds: facets }
+  }
+  return { text: false, says, holds: Math.max(0, Math.floor((buffer.byteLength - 84) / 50)) }
+}
+
+// The triangles in an STL, without reading them. A binary file with a stray byte or two still holds what it says.
+export function stlTriangleCount(buffer: ArrayBuffer) {
+  const { says, holds } = stlContents(buffer)
+  return Math.min(says, holds)
+}
+
+const AGAIN = 'Export or download it again.'
+// What is wrong with an STL file and what to do about it, or null if it holds what it says.
+function stlProblem(buffer: ArrayBuffer) {
+  if (!buffer.byteLength) return `The file is empty. ${AGAIN}`
+  const { text, says, holds } = stlContents(buffer)
+  if (text) return !says ? `It has no triangles. ${AGAIN}` : countWord(buffer, 'endsolid') ? null : `It is cut short: the end of the file is missing. ${AGAIN}`
+  if (says && says <= holds) return null
+  // Another kind of file, such as a picture, has any number there.
+  return says && holds && says < 100 * holds
+    ? `It is cut short: only ${holds.toLocaleString()} of its ${says.toLocaleString()} triangles are there. ${AGAIN}`
+    : 'It isn’t an STL mesh. Choose an STL or OBJ file.'
 }
 
 // Above this, preparing the surface can lock the browser; above the warning, a step takes about a tenth of a second or more.
 export const MAX_TRIANGLES = 500_000
 export const SLOW_TRIANGLES = 30_000
 
-// What the page says about a mesh with more triangles than that, by where they came from: a file can be made lighter,
-// while a mesh that growth refined can only stop refining. An edge split adds at most two triangles. stopRefining names
-// the setting that would stop it, if it's still refining.
+// What the page says about a mesh with more triangles than that, and where: a file can be made lighter, so the card about
+// it says how, while a mesh that growth refined can only stop refining, which Stats says beside the count. An edge split
+// adds at most two triangles. stopRefining names the setting that would stop it, if it's still refining. The count itself
+// is left out: it changes with every split, and a screen reader would read each one out.
 export function slowMeshNotice({ triangles, splits, fromRemeshStudio, stopRefining }: {
   triangles: number; splits: number; fromRemeshStudio: boolean; stopRefining: 'No limit' | 'Mesh detail limit' | null
-}): string | null {
+}): { about: 'file' | 'growth'; text: string } | null {
   if (triangles <= SLOW_TRIANGLES) return null
-  const count = triangles.toLocaleString(), light = SLOW_TRIANGLES.toLocaleString()
-  if (triangles - 2 * splits > SLOW_TRIANGLES) return `${count} triangles: steps take longer on a mesh this dense, so the shape changes slowly. The view stays responsive. To grow faster, ${
-    fromRemeshStudio ? `remesh it at a larger Triangle size, to under ${light}.` : `reduce the file to under ${light} (Fusion: Mesh › Reduce).`}`
-  return `${count} triangles: growth has refined the mesh this far, so steps take longer and the shape changes slowly. The view stays responsive.${
-    stopRefining ? ` To stop refining, ${stopRefining === 'No limit' ? 'turn off No limit' : 'lower Mesh detail limit'} under Simulation › Advanced.` : ''}`
+  const light = SLOW_TRIANGLES.toLocaleString()
+  if (triangles - 2 * splits > SLOW_TRIANGLES) return { about: 'file', text: `Steps take longer on a mesh this dense, so the shape changes slowly. The view stays responsive. To grow faster, ${
+    fromRemeshStudio ? `remesh it at a larger Triangle size, to under ${light} triangles.` : `reduce the file to under ${light} triangles (Fusion: Mesh › Reduce).`}` }
+  return { about: 'growth', text: `Growth has refined the mesh past ${light} triangles, so steps take longer and the shape changes slowly. The view stays responsive.${
+    stopRefining ? ` To stop refining, ${stopRefining === 'No limit' ? 'turn off No limit' : 'lower Mesh detail limit'} under Simulation › Advanced.` : ''}` }
 }
 
 export function prepareGeometry(source: BufferGeometry, fileName: string): HostModel & { sourceCenter: [number, number, number] } {
   const position = source.getAttribute('position')
   if (!position || position.count < 3 || position.count % 3 !== 0) {
-    throw new StlImportError('This STL does not contain a valid triangle mesh.')
+    throw new StlImportError(`It has no triangles. ${AGAIN}`)
   }
 
   for (let index = 0; index < position.count; index += 1) {
     if (![position.getX(index), position.getY(index), position.getZ(index)].every(Number.isFinite)) {
-      throw new StlImportError('This STL contains invalid vertex coordinates.')
+      throw new StlImportError('Some of its points aren’t numbers. Repair it in your CAD tool, for example Fusion’s Mesh › Repair, or export it again.')
     }
   }
 
@@ -53,7 +90,7 @@ export function prepareGeometry(source: BufferGeometry, fileName: string): HostM
   const maxDimension = Math.max(dimensions.x, dimensions.y, dimensions.z)
   if (!Number.isFinite(maxDimension) || maxDimension <= 0) {
     geometry.dispose()
-    throw new StlImportError('This STL has no measurable size.')
+    throw new StlImportError('All its points lie in one place, so it has no size. Export it again.')
   }
 
   const center = bounds.getCenter(new Vector3())
@@ -75,11 +112,13 @@ export function prepareGeometry(source: BufferGeometry, fileName: string): HostM
 }
 
 export function parseStl(buffer: ArrayBuffer, fileName: string): HostModel & { sourceCenter: [number, number, number] } {
+  const problem = stlProblem(buffer)
+  if (problem) throw new StlImportError(problem)
   try {
     return prepareGeometry(new STLLoader().parse(buffer), fileName)
   } catch (error) {
     if (error instanceof StlImportError) throw error
-    throw new StlImportError('It could not be read as an STL mesh.')
+    throw new StlImportError(`It couldn’t be read as an STL mesh. ${AGAIN}`)
   }
 }
 
@@ -103,10 +142,10 @@ export function parseObj(text: string, fileName: string): HostModel & { sourceCe
     }
   }
   for (const ids of faces) {
-    if (ids.some(i => !(i >= 0 && i < points.length / 3))) throw new StlImportError('This OBJ has a face with a missing point.')
+    if (ids.some(i => !(i >= 0 && i < points.length / 3))) throw new StlImportError(`One of its faces uses a point the file doesn’t have, so it is cut short or damaged. ${AGAIN}`)
     for (let k = 1; k + 1 < ids.length; k++) for (const i of [ids[0], ids[k], ids[k + 1]]) corners.push(points[3 * i], points[3 * i + 1], points[3 * i + 2])
   }
-  if (!corners.length) throw new StlImportError('This OBJ has no faces.')
+  if (!corners.length) throw new StlImportError('It has no faces. Export it again as a mesh.')
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(corners, 3))
   try { return prepareGeometry(geometry, fileName) } finally { geometry.dispose() }
@@ -121,7 +160,7 @@ export function parseMeshFile(buffer: ArrayBuffer, fileName: string) {
     return parseObj(new TextDecoder().decode(buffer), fileName)
   } catch (error) {
     if (error instanceof StlImportError) throw error
-    throw new StlImportError('It could not be read as an OBJ mesh.')
+    throw new StlImportError(`It couldn’t be read as an OBJ mesh. ${AGAIN}`)
   }
 }
 

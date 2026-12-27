@@ -7,6 +7,7 @@ import { NumberField } from './components/NumberField'
 import { Timeline } from './components/Timeline'
 import { TooltipLayer } from './components/Tooltip'
 import { TabPanel, Tabs } from './components/Tabs'
+import { Term } from './components/Term'
 import { Variants } from './components/Variants'
 import { Viewport } from './components/Viewport'
 import { ViewportBars } from './components/ViewportBars'
@@ -20,9 +21,11 @@ import {
 } from './lib/diskProject'
 import { formSize, rimWaves } from './lib/formReadouts'
 import { exportBinaryStl, exportObj } from './lib/meshExport'
-import { PRESETS } from './lib/presets'
+import { presetPhases, PRESETS } from './lib/presets'
+import { RIM_FOLD_RANGE, scaleRimFolds } from './lib/rimFold'
 import { rangeFill } from './lib/rangeFill'
-import { saveFile, type SaveResult } from './lib/saveFile'
+import { guardTouchSliders } from './lib/touchSliders'
+import { saveFile, saveMessage } from './lib/saveFile'
 import { printScale, type RimProfile, type Solid, type WallSide } from './lib/thicken'
 import { SHARP_ANGLE_RANGE, sharpEdges, SMOOTH_MAX_TRIANGLES, smoothPassesFor, ungrownEdges, type SmoothLevel } from './lib/smoothSheet'
 import { createGrowingDisk, DISK_DEFAULTS, diskGravityDirection, NO_LIMIT_VERTICES, type BrushMode, type DiskSnapshot, type StrokePoint } from './physics/growingDisk'
@@ -67,7 +70,13 @@ const SMOOTH_LEVELS: [SmoothLevel, string, string][] = [
 ]
 const percent = (value: number, digits = 0) => `${(value * 100).toFixed(digits)}%`
 // Controls that Space presses when they have keyboard focus.
-const PRESSABLE = 'button, a, summary, [role=tab]'
+const PRESSABLE = 'button, a, summary, [role=tab], input[type=checkbox]'
+// Whether keys pressed there are typing or choosing: in a text or number box, or a menu. A slider or a switch keeps its
+// own keys, the arrows and Space, and leaves the shortcuts alone.
+const takesKeys = (target: Element | null) => {
+  const field = target?.closest('input, select, textarea')
+  return Boolean(field) && !(field instanceof HTMLInputElement && (field.type === 'range' || field.type === 'checkbox'))
+}
 // A number for each model session, so work keyed on a model's geometry revision can tell two models apart.
 const sessionIds = new WeakMap<object, number>()
 let sessionCount = 0
@@ -130,6 +139,8 @@ export function App() {
   const beforePrint = useRef<Overlay>('field')
   const [ghost, setGhost] = useState(false)
   const [view, setView] = useState<DiskView>('cells')
+  // The lines last chosen, for the next sheet: a closed shape starts on the plain surface in between.
+  const sheetLines = useRef<'cells' | 'fans'>('cells')
   const [previewRim, setPreviewRim] = useState<number | null>(null)
   const [cameraKey, setCameraKey] = useState(0)
   const [input, setInput] = useState<GrowthStlSource | null>(null)
@@ -196,6 +207,9 @@ export function App() {
   const stopping = disk.busy && !running && !manualQueue
   const active = running || manualQueue > 0 || disk.busy
   const canSimulate = !loading && !disk.initialOverlap && disk.canGrow
+  // What to do next, for a notice. Play is off while a surface that crosses itself waits for Grow anyway.
+  const nextStep = (session: DiskSession, orPhases = false) => session.initialOverlap ? 'Choose Grow anyway first: it crosses itself.'
+    : `Press Play growth${orPhases ? ' or Run phases' : ''}.`
   // The shape's size in solver units, which Fold size's lengths scale to, and the fold size the split length now matches.
   const shapeRadius = useMemo(() => sourceRadius(input), [input])
   const foldNow = foldSizeOf(mechanics.remeshLength, shapeRadius)
@@ -267,6 +281,8 @@ export function App() {
   const roundedCount = edgeStatus ? [...edgeStatus.values()].filter(status => status === 'rounded').length : 0
   const roundedText = roundedCount ? `, ${roundedCount} ${roundedCount === 1 ? 'loop' : 'loops'} rounded` : ''
   // The Edges tool: the starting shape's design borders while it's on, the chosen loops and the one under the pointer.
+  // For uploads: the default disk and the smooth built-in brain have no designed edges.
+  const canEdges = Boolean(input && !input.brain)
   const borders = useMemo(() => tool === 'edges' && input ? findBorders(disk.referencePositions, disk.indices, thickness.sharpAngle) : null,
   // The mesh's indices change when it splits; its starting positions only gain points then.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -362,8 +378,12 @@ export function App() {
   const changeThickness = (patch: Partial<Thickness>) => { setThickness(current => ({ ...current, ...patch })); setExportStatus(''); touch() }
   const sideName = thickness.side === 'both' ? '' : (WALL_SIDES.find(s => s.side === thickness.side)![input ? 'stl' : 'disk'][0]).toLowerCase()
   const crossingCount = crossings ? `${crossings.capped ? 'more than ' : ''}${crossings.pairs.toLocaleString()} ${crossings.pairs === 1 && !crossings.capped ? 'place' : 'places'}` : ''
-  const showSolid = Boolean(solid && thickness.show)
-  const showClosed = Boolean(closedPrint && thickness.show)
+  // The print solid covers the triangles and cell lines of a paused model, so choosing one of those views puts the solid
+  // aside until Surface is chosen again. It's aside while the Edges tool is on too, which shows the surface it works on.
+  const [solidAside, setSolidAside] = useState(false)
+  const solidWanted = thickness.show && !solidAside
+  const showSolid = Boolean(solid && solidWanted && tool !== 'edges')
+  const showClosed = Boolean(closedPrint && solidWanted && tool !== 'edges')
   // The print check counts the surface the 3D view shows: the print solid when it's shown, otherwise the sheet, read as
   // a wall with two sides when it's open.
   const shownSolid = showSolid ? solid : showClosed ? closedPrint : null
@@ -373,7 +393,7 @@ export function App() {
   const printResult = usePrintCheck(overlay === 'print', printSurface, `${sessionId(disk)}:${disk.geometryRevision}`, printAngle,
     printTwoSided, input ? input.scale : null, thickness.size, active)
   const lowCount = printResult?.lowPoints.length ?? 0
-  const printReadout = !printResult ? 'Counting...' : [
+  const printReadout = !printResult ? 'Counting…' : [
     `Needs support ${(100 * printResult.needs).toFixed(1)}%`,
     lowCount ? `${lowCount} low point${lowCount === 1 ? '' : 's'} in the air` : 'No low points in the air',
     `${(printResult.bed / 100).toFixed(1)} cm² on the bed`,
@@ -382,6 +402,18 @@ export function App() {
     if (next === 'print' && overlay !== 'print') beforePrint.current = overlay
     setOverlay(next)
   }
+  const chooseView = (next: DiskView) => {
+    setView(next)
+    if (next === 'cells' || next === 'fans') sheetLines.current = next
+    if (next !== 'smooth' && shownSolid) {
+      setSolidAside(true)
+      setNotice('The mesh without its print solid. Choose Surface to see the solid again.')
+    } else if (next === 'smooth' && solidAside) {
+      setSolidAside(false)
+      setNotice('')
+    }
+  }
+  const switchSolid = (show: boolean) => { setThickness(current => ({ ...current, show })); setSolidAside(false) }
 
   const applyLayers = useCallback((next: GrowthLayer[], target = disk) => {
     target.setLayers(next)
@@ -394,6 +426,8 @@ export function App() {
     disk.setMechanics(settings)
     return settings
   })
+  // The same file from another moment, such as an earlier snapshot. Grow anyway was an answer about the file, so it holds.
+  const sameFile = (next: DiskSession) => { if (disk.ignoringOverlaps && next.initialOverlap) next.ignoreStartingOverlaps(); return next }
   // Swap in a new solver state and the controls that describe it.
   const adopt = (next: DiskSession, keepTimeline = false) => {
     setDisk(next)
@@ -456,7 +490,7 @@ export function App() {
     const prepared = source?.brain ? foldLength(source.brain.foldSize) : mechanics.remeshLength
     const settings = { ...mechanics, budgetScale: Math.min(MAX_BUDGET_SCALE, Math.max(1, (prepared / mechanics.remeshLength) ** 2)) }
     setMechanics(settings)
-    adopt(freshSurface(source, layers, settings))
+    adopt(sameFile(freshSurface(source, layers, settings)))
     setSavedPoint({ step: 0, edits })
     setNotice('')
     setExportStatus('')
@@ -475,10 +509,11 @@ export function App() {
     setMechanics(settings)
     adopt(fresh)
     if (fromClosed) { setThickness(THICKNESS_DEFAULTS); setStopAt(STOP_DEFAULTS); setPhases([]) }
+    setSolidAside(false)
     setCenterExport(false)
     setEdgeChoices([]); setHoverLoop(null)
     // Cell outlines on a very dense mesh hide the form, so start large meshes on the plain surface.
-    setView(current => fresh.indices.length / 3 > SLOW_TRIANGLES ? 'smooth' : !fromClosed && current === 'fans' ? 'fans' : 'cells')
+    setView(fresh.indices.length / 3 > SLOW_TRIANGLES ? 'smooth' : sheetLines.current)
     setTool('orbit')
     setOverlay('field')
     setNotice('')
@@ -487,13 +522,14 @@ export function App() {
     setProjectStatus('')
     setSavedPoint({ step: 0, edits })
   }
+  const HELD = 'Its flat bottom is held still.'
   // A closed shape, the built-in brain or an upload, grows over its whole surface with the Brain folds recipe: over a soft
   // core, until step 420, with its print solid shown. A flat bottom doesn't grow and is held still. Layers, growth
-  // settings and print settings are replaced; other settings stay. Returns whether a flat bottom is held.
+  // settings and print settings are replaced; other settings stay. Returns the end of the notice about it.
   const startClosed = (source: GrowthStlSource, size: FoldSize) => {
     stopPlayback()
     const settings = { ...brainMechanics(mechanics, size, sourceRadius(source)), holdStill: 0 }
-    const fresh = freshSurface(source, brainLayers(), settings, surface => {
+    const fresh = freshSurface(source, brainLayers(Boolean(source.brain)), settings, surface => {
       if (!source.brain && surface.paint.erase.some(value => value > 0)) settings.holdStill = 1
     })
     setInput(source)
@@ -504,6 +540,7 @@ export function App() {
     setPhases([])
     setRelaxing(false)
     setThickness(current => ({ ...current, on: true, show: true, smooth: 'light', flatBase: false }))
+    setSolidAside(false)
     setView('smooth')
     setOverlay('none')
     setTool('orbit')
@@ -516,9 +553,8 @@ export function App() {
     setProjectError('')
     setProjectStatus('')
     setSavedPoint({ step: 0, edits })
-    return settings.holdStill > 0
+    return `${settings.holdStill > 0 ? ` ${HELD}` : ''}${source.prepared ? ' Fold size sets its split length.' : ''} ${nextStep(fresh)}`
   }
-  const HELD = 'Its flat bottom and the lowest fifth of the wall don\'t grow and are held still, so it keeps standing flat on the bed.'
   // An uploaded STL or OBJ, or a mesh sent from Remesh Studio (given as a binary STL), all through the same checks. A
   // mesh Remesh Studio prepared, sent or as its OBJ, carries its split length: an open surface is prepared at it (as
   // Remesh edge length, within 0.05–0.25 of the radius) and its flat areas aren't rebuilt. A closed shape grows with
@@ -528,7 +564,7 @@ export function App() {
     const triangles = obj ? objTriangleCount(buffer) : stlTriangleCount(buffer)
     const kind = obj ? 'OBJ' : 'STL'
     if (triangles > MAX_TRIANGLES) {
-      throw new Error(`This ${sent ? 'mesh' : kind} has about ${triangles.toLocaleString()} triangles, more than Growth Studio can prepare (${MAX_TRIANGLES.toLocaleString()}). ${sent ? 'Remesh it at a larger Triangle size' : "Reduce it in your CAD tool, for example Fusion's Mesh › Reduce,"} to under ${SLOW_TRIANGLES.toLocaleString()} for interactive growth.`)
+      throw new Error(`This ${sent ? 'mesh' : kind} has ${triangles.toLocaleString()} triangles, more than Growth Studio can prepare (${MAX_TRIANGLES.toLocaleString()}). ${sent ? 'Remesh it at a larger Triangle size' : "Reduce it in your CAD tool, for example Fusion's Mesh › Reduce,"} to under ${SLOW_TRIANGLES.toLocaleString()} for interactive growth.`)
     }
     const split = sent ? sent.splitLength : obj ? remeshStudioHeader(buffer)?.splitLength ?? null : null
     const { source: read, closed, nearlyClosed: gaps } = readUpload(buffer, name)
@@ -538,8 +574,9 @@ export function App() {
     const label = sent ? `${sent.name} from Remesh Studio` : name
     const count = `${(source.indices.length / 3).toLocaleString()} triangles`
     if (closed) {
-      const held = startClosed(source, foldChoice)
-      setNotice(`Opened ${label} as a closed shape with Brain folds: ${count}.${held ? ` ${HELD}` : ''}${split ? ' Fold size sets its split length.' : ''} Press Play growth.`)
+      // Short, so its end isn't cut off beside the playback buttons; the card has the name and the triangles.
+      const next = startClosed(source, foldChoice)
+      setNotice(`Opened ${sent ? `${label}: a closed shape` : 'a closed shape'}, set up for Brain folds.${next}`)
     } else if (split) {
       const wanted = split / source.scale, length = Math.min(0.25, Math.max(0.05, wanted))
       startOpen(source, { remeshLength: length })
@@ -667,17 +704,14 @@ export function App() {
     const moved = !active && stopAt.kind === 'step' && step >= stopAt.value
     if (moved) setStopAt({ kind: 'step', value: step + BRAIN_CONTINUE })
     // Short enough for one line beside the playback buttons, or two balanced lines; the numbers stay with their words.
-    if (!active) setNotice(!grown ? `${label} folds as it grows. Press Play growth.`
-      : moved ? `${label} folds from step\u00a0${step}. Stop at is now\u00a0${step + BRAIN_CONTINUE}.` : `${label} folds from step\u00a0${step}. Press Play growth.`)
+    if (!active) setNotice(!grown ? `${label} folds as it grows. ${nextStep(disk)}`
+      : moved ? `${label} folds from step\u00a0${step}. Stop at is now\u00a0${step + BRAIN_CONTINUE}.` : `${label} folds from step\u00a0${step}. ${nextStep(disk)}`)
     touch()
   }
 
   const modelName = (input?.name.replace(/\.stl$/i, '') ?? 'default-disk')
     .replace(/[^a-z0-9_-]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'surface'
   const snapshotName = `${modelName}-step-${step}`
-  const describe = (result: SaveResult, filename: string) => result === 'saved' ? `Saved ${filename}.`
-    : result === 'downloaded' ? `Download requested for ${filename}. If no file appears, open Growth Studio in Chrome or Safari.`
-      : result === 'cancelled' ? 'Save cancelled.' : `Could not save ${filename}.`
   // Why Export can't write a file now, if it can't. A print is written as it's shown, once it has caught up with the
   // settings.
   const exportBlocked = active ? 'Stop the simulation to export.'
@@ -695,10 +729,10 @@ export function App() {
     const filename = `${name}.${format}`
     const result = await saveFile(filename, data, format === 'obj' ? 'text/plain' : 'model/stl', format === 'obj' ? 'OBJ mesh' : 'STL mesh')
     const written = result === 'saved' || result === 'downloaded'
-    if (!written || !(made || layer)) { setExportStatus(describe(result, filename)); return }
+    if (!written || !(made || layer)) { setExportStatus(saveMessage(result, filename)); return }
     // Called closed only where the check has found it so.
     const leaks = crossings?.leaks ?? 0, count = `${(indices.length / 3).toLocaleString()} triangles`
-    setExportStatus(`${describe(result, filename)} ${made
+    setExportStatus(`${saveMessage(result, filename)} ${made
       ? `Solid with a ${thickness.wall} mm wall${sideName ? ` on the ${sideName}` : ''}, ${count}${input ? '' : `, ${thickness.size} mm on its longest side`}.`
       : `${crossings && !crossings.failed && !leaks ? 'Closed solid' : 'Solid'}, ${count}${thickness.flatBase ? `, the bottom ${baseCut.toFixed(1)} mm cut flat` : ''}.`}${
       leaks ? ` It isn't closed along ${leaks.toLocaleString()} ${leaks === 1 ? 'edge' : 'edges'}, so a slicer may fill it wrongly.` : ''}`)
@@ -715,9 +749,9 @@ export function App() {
     const saved = { step, edits }
     const result = await saveFile(filename, json, 'application/json', 'Growth Studio project')
     setProjectError('')
-    setProjectStatus(describe(result, filename))
+    setProjectStatus(saveMessage(result, filename))
     // Shown in the header too, since the File tab may be hidden when saving with ⌘S.
-    setNotice(describe(result, filename))
+    setNotice(saveMessage(result, filename))
     if (result === 'saved' || result === 'downloaded') { setSavedPoint(saved); return true }
     return false
   }
@@ -743,6 +777,7 @@ export function App() {
       setMechanics(project.mechanics)
       setRelaxing(project.relaxing)
       setView(project.view)
+      sheetLines.current = project.view === 'fans' ? 'fans' : 'cells'
       setSpeed(project.speed)
       setBatch(project.batch)
       setImportSpeed(project.importSpeed)
@@ -753,6 +788,7 @@ export function App() {
       setPhases(project.phases)
       setStopAt(project.stopAt)
       setThickness(project.thickness)
+      setSolidAside(false)
       setPrintAngle(project.printAngle ?? PRINT_ANGLE_DEFAULT)
       setEdgeChoices(project.edges)
       setHoverLoop(null)
@@ -763,7 +799,7 @@ export function App() {
       setSavedPoint({ step: restored.clock, edits })
       setProjectStatus(`Opened ${file.name}.`)
     } catch (error) {
-      const reason = error instanceof SyntaxError ? 'The file could not be read.' : error instanceof Error ? error.message : 'It could not be opened.'
+      const reason = error instanceof Error ? error.message : 'It could not be opened.'
       setProjectError(`Couldn't open ${file.name}. ${reason} Your current model is unchanged.`)
     } finally {
       setLoading(false)
@@ -790,7 +826,7 @@ export function App() {
     const snap = list[target]
     if (!snap) return
     const restored = createDiskSession(createGrowingDisk(input ?? undefined, mechanics.remeshLength, snap.snapshot), { source: input, mechanics })
-    adopt(restored, true)
+    adopt(sameFile(restored), true)
     setViewing(index)
     clearMessages()
   }
@@ -802,6 +838,7 @@ export function App() {
   const play = () => {
     branchIfViewingPast()
     clearMessages()
+    if (showQuickStart) closeQuickStart()
     setRunning(true)
   }
   const stepOnce = () => {
@@ -862,13 +899,15 @@ export function App() {
     setTick(value => value + 1)
   }
 
-  // Form goals: one control for fold size that sets rim width and bend together.
-  const rimLayers = layers.filter(layer => layer.kind === 'rim')
-  const foldSize = rimLayers.length && rimLayers[0].kind === 'rim' ? Math.min(1, Math.max(0, (rimLayers[0].width - 0.05) / 0.3)) : 0.35
-  const setFoldSize = (t: number) => {
-    const width = 0.05 + 0.3 * t, bending = 0.02 + 0.12 * t
-    applyLayers(layers.map(layer => layer.kind === 'rim' ? { ...layer, width } : layer))
-    change('bending', Number(bending.toFixed(3)))
+  // Rim fold size sets every rim's growth width and the bend together (lib/rimFold).
+  const rimWidths = layers.flatMap(layer => layer.kind === 'rim' ? [layer.width] : [])
+  const lastRimFold = useRef<ReturnType<typeof scaleRimFolds> | null>(null)
+  const setRimFold = (width: number) => {
+    const next = scaleRimFolds({ widths: rimWidths, bending: mechanics.bending }, width, lastRimFold.current)
+    lastRimFold.current = next
+    let rim = 0
+    applyLayers(layers.map(layer => layer.kind === 'rim' ? { ...layer, width: next.made.widths[rim++] } : layer))
+    change('bending', next.made.bending)
   }
   const applyPreset = (id: string) => {
     const preset = PRESETS.find(p => p.id === id)
@@ -887,9 +926,9 @@ export function App() {
     setMechanics(nextMechanics)
     applyLayers(built.layers)
     setSelectedLayerId(built.layers[0]?.id ?? null)
-    if (built.phases) setPhases(built.phases)
-    if (built.stopAt) setStopAt(built.stopAt)
-    setNotice(`Applied ${preset.name}.${held ? ` ${HELD}` : ''} Press Play growth${built.phases ? ' or Run phases' : ''}.`)
+    setPhases(presetPhases(built.phases, phases))
+    setStopAt(built.stopAt)
+    setNotice(`Applied ${preset.name}.${held ? ` ${HELD}` : ''} ${nextStep(disk, Boolean(built.phases))}`)
   }
   const useVariant = (snapshot: DiskSnapshot, variantMechanics: Mechanics, variantLayers: GrowthLayer[]) => {
     stopPlayback()
@@ -905,6 +944,7 @@ export function App() {
     setNotice('Continuing from the chosen variant.')
   }
 
+  useEffect(() => guardTouchSliders(document), [])
   // The control a click or tap last focused. Space on it still plays or stops; Space on a control reached another way,
   // such as with Tab, presses that control. :focus-visible can't tell them apart, since a key press turns it on.
   const pointerFocus = useRef<Element | null>(null)
@@ -919,8 +959,14 @@ export function App() {
   useEffect(() => {
   const onKey = (event: KeyboardEvent) => {
     const target = event.target instanceof Element ? event.target : null
-    if (target?.closest('input, select, textarea') && event.key !== 'Escape') return
     const mod = event.metaKey || event.ctrlKey
+    // Behind an open dialog nothing answers to a key: Escape closes it, and so does ? for the list of shortcuts.
+    if (showHelp || pending) {
+      if (event.key === 'Escape' || (event.key === '?' && showHelp)) { setShowHelp(false); setPending(null) }
+      else if (mod && event.key.toLowerCase() === 's') event.preventDefault()
+      return
+    }
+    if (takesKeys(target) && event.key !== 'Escape') return
     if (mod && event.key.toLowerCase() === 's') { event.preventDefault(); if (!active) void saveProject(); return }
     if (mod && event.key.toLowerCase() === 'z') { event.preventDefault(); if (disk.canUndoBrush) undoStroke(); return }
     if (mod || event.altKey) return
@@ -935,15 +981,15 @@ export function App() {
     else if (key === 'b' || key === 'B') setTool('paint')
     else if (key === 'e' || key === 'E') setTool('erase')
     else if (key === 's' || key === 'S') setTool('smooth')
-    else if (key === 'd' || key === 'D') { if (input) setTool('edges') }
+    else if (key === 'd' || key === 'D') { if (canEdges) setTool('edges') }
     else if (key === '[') setBrush(b => ({ ...b, radius: Math.max(0.02, +(b.radius / 1.15).toFixed(3)) }))
     else if (key === ']') setBrush(b => ({ ...b, radius: Math.min(0.6, +(b.radius * 1.15).toFixed(3)) }))
     else if (key === 'g' || key === 'G') chooseOverlay(OVERLAYS[(OVERLAYS.indexOf(overlay) + 1) % OVERLAYS.length])
     else if (key === 'p' || key === 'P') { if (overlay === 'print') setOverlay(beforePrint.current); else chooseOverlay('print') }
     else if (key === 'f' || key === 'F') setCameraKey(k => k + 1)
-    else if (['1', '2', '3', '4'].includes(key)) setView((['smooth', 'triangles', 'cells', 'fans'] as DiskView[])[Number(key) - 1])
-    else if (key === 'Escape') { setTool('orbit'); setShowHelp(false); setPending(null) }
-    else if (key === '?') setShowHelp(show => !show)
+    else if (['1', '2', '3', '4'].includes(key)) chooseView((['smooth', 'triangles', 'cells', 'fans'] as DiskView[])[Number(key) - 1])
+    else if (key === 'Escape') setTool('orbit')
+    else if (key === '?') setShowHelp(true)
   }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -970,20 +1016,21 @@ export function App() {
     setLimitShown(detailLimit)
     if (detailLimit) setAdvancedOpen(true)
   }
-  const contactStatus = disk.initialOverlap ? 'Starting mesh overlaps'
-    : disk.stepStatus === 'contact' ? 'Contact blocked the last step'
-      : disk.lastContactCorrections > 0 ? 'Contact corrected last step' : ''
   const slowed = !relaxing && disk.growthThrottle < 0.995
   const phaseMode = phaseIndex !== null ? phases[phaseIndex]?.mode : null
-  // While paused, a stop message explains why playback ended; contact status shows otherwise.
-  // While playing, the status says what's happening and how far it is to Stop at. Contact in each step shows in Stats and
-  // the Contact overlay; a brain's folds touch in nearly every step, so it used to hide the progress for the whole run.
+  // While paused, a message says what just happened, such as why growth stopped. While playing, the status says what's
+  // happening and how far it is to Stop at. Contact in each step shows in Stats and the Contact overlay.
   const activity = phaseMode ? `Phase ${phaseIndex! + 1}: ${phaseMode === 'relax' ? 'relaxing' : 'growing'}`
     : relaxing ? 'Relaxing' : slowed ? `Growing at ${Math.round(disk.growthThrottle * 100)}% (contact)` : 'Growing'
-  const toStop = !relaxing && phaseMode !== 'relax' && stopAt.kind === 'step' && stopAt.value > step ? ` · step ${step} of ${stopAt.value}` : ''
-  const playbackStatus = loading ? 'Loading…' : stopping ? 'Stopping…' : !active && notice ? notice
-    : active ? (disk.initialOverlap ? contactStatus : `${activity}${toStop}`)
-      : contactStatus || notice || (!disk.canGrow ? (rims.length ? 'No growth field. Turn on a layer or paint' : 'No open rims. Paint growth or add a layer') : 'Paused')
+  // Beside the status rather than in it: it changes with every step, and a screen reader would read each one out.
+  const toStop = active && !stopping && !relaxing && phaseMode !== 'relax' && stopAt.kind === 'step' && stopAt.value > step ? ` · step ${step.toLocaleString()} of ${stopAt.value.toLocaleString()}` : ''
+  const lookingBack = viewing !== null && viewing < snapshots.length - 1
+  const playbackStatus = loading ? 'Loading…' : stopping ? 'Stopping…'
+    : active ? activity
+      : notice || (lookingBack ? `Step ${step.toLocaleString()}. Growing on from here replaces the later snapshots.`
+        : disk.initialOverlap ? 'The starting surface crosses itself'
+          : disk.stepStatus === 'contact' ? 'Contact blocked the last step'
+            : !disk.canGrow ? (rims.length ? 'No growth field. Turn on a layer or paint' : 'No open rims. Paint growth or add a layer') : 'Paused')
   // Touch screens get gesture wording; mice get button and wheel wording.
   const caption = touchScreen
     ? (tool === 'point' ? 'Tap the model to place the point' : tool === 'line' ? 'Tap to add line points'
@@ -1004,13 +1051,13 @@ export function App() {
       data-tip={stopping ? 'Stopping after the current step.' : active ? 'Stop growing.' : blockedReason || (relaxing ? 'Let the shape settle without adding growth, until you stop it.' : 'Grow continuously until you stop it, or until Stop at is reached.')}
       onClick={() => active ? stopPlayback() : play()}><Icon name={active ? 'stop' : 'play'} />{active ? 'Stop' : relaxing ? 'Play relaxation' : 'Play growth'}</button>
     <button disabled={active || !canSimulate} data-key="."
-      data-tip={active ? 'Stop playback first.' : blockedReason || `Run ${manualSteps} steps, then pause. Change the batch size under Simulation › Advanced.`} onClick={stepOnce}><Icon name="step" /><span className="compact-label">Step {manualSteps}</span></button>
+      data-tip={active ? 'Stop growth first.' : blockedReason || `Run ${manualSteps} steps, then pause. Manual step size, under Simulation › Advanced, sets how many.`} onClick={stepOnce}><Icon name="step" /><span className="compact-label">Step {manualSteps}</span></button>
     <button disabled={loading} data-tip={input?.brain?.builtin ? 'Go back to the smooth brain at this fold size, and clear the timeline and your paint. Layers and settings stay.'
       : 'Go back to the starting surface and clear the timeline and paint. Your layers and settings stay, and a flat bottom that doesn\'t grow with Brain folds is held again.'}
       onClick={() => guard('Reset to the starting surface?', 'Reset', () => void reset())}><Icon name="reset" /><span className="compact-label">Reset</span></button>
   </div>
-  const status = <span className="playback-status" role="status" data-warning={Boolean(disk.initialOverlap || (!active && disk.stepStatus === 'contact') || detailLimit)}>
-    {playbackStatus}{detailLimit && <><span aria-hidden="true"> · </span>Mesh detail limit</>}
+  const status = <span className="playback-status" data-warning={Boolean(disk.initialOverlap || (!active && disk.stepStatus === 'contact') || detailLimit)}>
+    <span role="status">{playbackStatus}{detailLimit && <><span aria-hidden="true"> · </span>Mesh detail limit</>}</span>{toStop}
   </span>
 
   return <main className="studio">
@@ -1018,7 +1065,7 @@ export function App() {
       <Viewport disk={disk} tick={tick} view={view} overlay={overlay} ghost={ghost} imported={Boolean(input)}
         tool={tool} canEdit={!loading} brush={brush} rimEdges={rimEdges} layers={layers} selectedLayerId={selectedLayer?.id ?? null}
         onStroke={onStroke} onPlace={onPlace} gravityArrow={gravityArrow} cameraKey={cameraKey} belowKey={belowKey}
-        solid={tool === 'edges' ? null : shownSolid} crossings={shownSolid && tool !== 'edges' ? crossings?.vertices ?? null : null}
+        solid={shownSolid} crossings={shownSolid ? crossings?.vertices ?? null : null}
         borders={borders} chosen={chosenEdges} hoverLoop={tool === 'edges' ? hoverLoop : null} onEdgeHover={onEdgeHover} onEdgePick={onEdgePick}
         print={overlay === 'print' ? { angle: printAngle, low: printResult?.low ?? -Infinity, bedTolerance: printResult?.bedTolerance ?? 0,
           twoSided: printTwoSided, marks: printResult?.marks ?? [] } : null}
@@ -1050,7 +1097,7 @@ export function App() {
             onClick={() => guard('Load the built-in brain?', 'Discard and load', () => void loadBrain(foldChoice))}>Built-in brain</button>
         </div>
         <div className="button-row one start-row">
-          <button type="button" disabled={loading} data-tip="Load an STL or OBJ in millimetres, used as it is. An open surface, such as a vase, grows from its rims. A closed shape grows over its whole surface, like a brain, and keeps its walls and edges. An OBJ from Remesh Studio keeps its even triangles and split length."
+          <button type="button" disabled={loading} data-tip="Load an STL or OBJ in millimeters, used as it is. An open surface, such as a vase, grows from its rims. A closed shape grows over its whole surface, like a brain, and keeps its walls and edges. An OBJ from Remesh Studio keeps its even triangles and split length."
             onClick={() => guard('Load a new STL or OBJ?', 'Discard and choose a file', () => inputRef.current?.click())}>{loading ? 'Preparing…' : 'Upload STL or OBJ'}</button>
         </div>
         {input?.brain?.builtin && <p className="hint credit">{BRAIN_CREDIT.short}. <a href={BRAIN_CREDIT.url} target="_blank" rel="noreferrer"
@@ -1060,7 +1107,7 @@ export function App() {
           <p>This {isObj(input.name) ? 'OBJ' : 'STL'} looks almost closed: its open {rims.length === 1 ? 'edge is' : 'edges are'} short, like a hairline gap, so it grows as an open surface from {rims.length === 1 ? 'that gap' : 'those gaps'}. If it should be closed, close the {rims.length === 1 ? 'gap' : 'gaps'} in your CAD tool and upload it again.</p>
         </div>}
         {/* Not for the built-in brain, whose Fold size says how long it takes. */}
-        {!input?.brain && slowMesh && <div className="overlap-warning" role="status"><p>{slowMesh}</p></div>}
+        {!input?.brain && slowMesh?.about === 'file' && <div className="overlap-warning" role="status"><p>{slowMesh.text}</p></div>}
         {disk.initialOverlap && <div className="overlap-warning" role="alert">
           <p>The surface crosses itself in {disk.startingCrossings.toLocaleString()} {disk.startingCrossings === 1 ? 'place' : 'places'}, usually because several bodies were exported together.</p>
           <p>Combine the bodies in Fusion (Modify › Combine), or grow anyway: existing crossings are left alone and new ones are blocked.</p>
@@ -1089,7 +1136,7 @@ export function App() {
             min={0} max={0.008} step={0.0005} title="How much the growth field expands each step. Higher grows faster; lower folds more evenly. Zero pauses growth." onChange={value => change('growthRate', value)} />
           <div className="button-row" role="group" aria-label="Growth curve">
             <button type="button" aria-pressed={!mechanics.compoundGrowth} data-tip="Each step adds the same amount of growth." onClick={() => change('compoundGrowth', 0)}>Linear</button>
-            <button type="button" aria-pressed={Boolean(mechanics.compoundGrowth)} data-tip="Each step adds a share of the current size, so growth speeds up over time, as in living tissue." onClick={() => change('compoundGrowth', 1)}>Compounding</button>
+            <button type="button" aria-pressed={Boolean(mechanics.compoundGrowth)} data-tip="Each step adds a share of the current size, so growth speeds up over time, as in young, fast-growing tissue." onClick={() => change('compoundGrowth', 1)}>Compounding</button>
           </div>
           <Slider label="Bend stiffness" value={mechanics.bending} display={percent(mechanics.bending, 1)} min={0} max={0.3} step={0.005}
             title="How much the sheet resists bending. Higher gives broad, smooth waves; lower allows tight ruffles when the mesh is fine enough." onChange={value => change('bending', value)} />
@@ -1104,7 +1151,7 @@ export function App() {
           {stopAt.kind === 'size' && <Slider label="Stop at size" value={stopAt.value} display={`${stopAt.value.toFixed(2)}×`} min={1.05} max={5} step={0.05}
             title="Stop when the form is this many times its starting size." onChange={value => setStopAt({ kind: 'size', value })} />}
           {stopAt.kind === 'strain' && <Slider label="Stop at strain" value={stopAt.value} display={percent(stopAt.value)} min={0.1} max={10} step={0.1}
-            title="Stop when the most-grown area reaches this strain." onChange={value => setStopAt({ kind: 'strain', value })} />}
+            title="Stop when a spot at full strength reaches this strain." onChange={value => setStopAt({ kind: 'strain', value })} />}
           {stopAt.kind === 'step' && <label data-tip="Stop when the timeline reaches this step.">Stop at step<NumberField min={1} step="50" value={stopAt.value}
             onValue={value => setStopAt({ kind: 'step', value: value ?? 1 })} /></label>}
         </section>
@@ -1142,7 +1189,7 @@ export function App() {
 
         <section><details open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}><summary data-tip="Mesh resolution, motion damping, and playback speed.">Advanced</summary>
           <Slider label="Damping" value={mechanics.damping} display={percent(mechanics.damping)} min={0.02} max={0.9} step={0.01}
-            title="Calms wobbling after the sheet bends. Higher settles faster but looks stiffer." onChange={value => change('damping', value)} />
+            title="Calms wobbling after the sheet bends. Above about 30% it mostly makes the sheet settle more slowly." onChange={value => change('damping', value)} />
           {/* Fine folds split at 0.06 on an upload. */}
           <Slider label="Remesh edge length" value={mechanics.remeshLength} display={mechanics.remeshLength.toFixed(3)} min={0.05} max={0.25} step={0.005}
             title={surfaceGrowth ? 'Split threshold while growing. Fold size sets it; smaller values hold smaller folds.'
@@ -1151,7 +1198,7 @@ export function App() {
           <Slider label="Mesh detail limit" value={mechanics.detailScale}
             display={mechanics.unlimitedDetail ? `No limit · up to ${NO_LIMIT_VERTICES.toLocaleString()} vertices` : `${disk.growthBudget.toLocaleString()} vertices · ${mechanics.detailScale}×`}
             min={1} max={4} step={0.25} disabled={mechanics.unlimitedDetail > 0}
-            title={mechanics.unlimitedDetail ? 'Turn off No limit to set a limit.' : 'How many vertices growth can add. Higher limits keep folds refining but run slower.'}
+            title={mechanics.unlimitedDetail ? 'Turn off No limit to set a limit.' : 'How many vertices the mesh can have in all. Higher limits keep folds refining but run slower.'}
             onChange={value => change('detailScale', value)} />
           <label data-tip={`Let growth keep refining until the mesh has ${NO_LIMIT_VERTICES.toLocaleString()} vertices, about ${(2 * NO_LIMIT_VERTICES).toLocaleString()} triangles: as large a sheet as Growth Studio can open again (a wall doubles it). Each step gets slower as the mesh grows. Without any limit the tab would run out of memory and lose unsaved work.`}>
             <span>No limit <input type="checkbox" checked={mechanics.unlimitedDetail > 0}
@@ -1166,21 +1213,22 @@ export function App() {
     </aside>
 
     <section className="center" aria-label="3D view">
-      <ViewportBars tool={tool} brush={brush} canUndo={disk.canUndoBrush} overlay={overlay} view={view} ghost={ghost}
+      <ViewportBars tool={tool} brush={brush} canUndo={disk.canUndoBrush} overlay={overlay} view={shownSolid ? 'smooth' : view} ghost={ghost}
         placing={tool === 'point' ? `Placing ${selectedLayer?.name ?? 'point'}` : tool === 'line' ? `Drawing ${selectedLayer?.name ?? 'line'}` : null}
-        canEdges={Boolean(input)} edgesHint={tool !== 'edges' ? null : borders && !borders.sharp.length && !borders.smooth.length ? 'This shape has no designed edges to choose.'
+        canEdges={canEdges} edgesHint={tool !== 'edges' ? null : borders && !borders.sharp.length && !borders.smooth.length ? 'This shape has no designed edges to choose.'
           : `${edgeChoices.length ? `${edgeChoices.length} ${edgeChoices.length === 1 ? 'loop' : 'loops'} chosen. ` : ''}${touchScreen ? 'Tap an edge to add its loop, or tap it again to remove it' : 'Click an edge to choose its loop · Shift-click adds · Option-click removes'}`}
-        onTool={setTool} onBrush={setBrush} onUndo={undoStroke} onOverlay={chooseOverlay} onView={setView} onGhost={setGhost}
-        printAngle={printAngle} printReadout={printReadout} onPrintAngle={setPrintAngle} onBelow={() => setBelowKey(k => k + 1)}
+        onTool={setTool} onBrush={setBrush} onUndo={undoStroke} onOverlay={chooseOverlay} onView={chooseView} onGhost={setGhost}
+        printAngle={printAngle} printReadout={printReadout} changing={active} onPrintAngle={setPrintAngle} onBelow={() => setBelowKey(k => k + 1)}
         onFrame={() => setCameraKey(k => k + 1)} />
       {showQuickStart && <section className="quick-start glass" aria-labelledby="quick-start-title">
         <h2 id="quick-start-title">Quick start</h2>
         <ol>
-          <li><b>Pick a surface:</b> the disk, the built-in brain, or your own STL.</li>
+          <li><b>Pick a surface:</b> the disk, the built-in brain, or your own STL or OBJ.</li>
           <li><b>Choose where it grows:</b> layers in Growth field, or Paint on the model.</li>
-          <li><b>Press Play growth</b> or Space. Drag the timeline to look back.</li>
+          <li><b>Press Play growth,</b> and Stop when you like the shape. Drag the timeline to look back.</li>
+          <li><b>Print it:</b> under File, turn on Add thickness, then Export STL.</li>
         </ol>
-        <p>Hover any control to see what it does.</p>
+        {!touchScreen && <p>Hover any control to see what it does.</p>}
         <button type="button" className="primary" data-tip="Hide this guide. Reopen it from the ? button." onClick={closeQuickStart}>Got it</button>
       </section>}
       <div className="dock">
@@ -1200,7 +1248,7 @@ export function App() {
         </div>
         <Timeline marks={snapshots.map(s => s.mark)} viewing={viewing} step={step} strain={disk.strain} every={every} active={active}
           phases={phases} phaseIndex={phaseIndex} onScrub={index => void scrub(index)} onSnapshot={() => void takeSnapshot()} onEvery={setEvery}
-          onPhases={next => { setPhases(next); touch() }} onRunPhases={runPhases} transport={transport} status={status} />
+          onPhases={next => { setPhases(next); touch() }} onRunPhases={runPhases} blocked={active ? '' : blockedReason} transport={transport} status={status} />
       </div>
     </section>
 
@@ -1213,10 +1261,10 @@ export function App() {
       <TabPanel idBase="output" id="form" value={rightTab}>
         <section><h2>Form</h2>
           <dl className="readouts">
-            {waves.map(wave => <div key={wave.name}><dt data-tip="How many waves run around this rim, counted from its ups and downs.">Waves · {wave.name.toLowerCase()}</dt><dd>{wave.count}</dd></div>)}
-            <div><dt data-tip="Bounding size compared with the starting surface.">Size</dt><dd>{size.multiple.toFixed(2)}×</dd></div>
-            {size.millimeters && <div><dt data-tip="Bounding box of the current shape, in the STL's millimeters.">Dimensions</dt><dd>{size.millimeters.map(v => Math.round(v)).join(' × ')} mm</dd></div>}
-            <div><dt data-tip="How far the most-grown area has been told to expand. 100% means its edges want to be twice their starting length.">Target strain</dt><dd>{percent(disk.strain)}</dd></div>
+            {waves.map(wave => <div key={wave.name}><dt><Term tip="How many waves run around this rim, counted from its ups and downs.">Waves · {wave.name.toLowerCase()}</Term></dt><dd>{wave.count}</dd></div>)}
+            <div><dt><Term tip="Bounding size compared with the starting surface.">Size</Term></dt><dd>{size.multiple.toFixed(2)}×</dd></div>
+            {size.millimeters && <div><dt><Term tip="Bounding box of the current shape, in the STL's millimeters.">Dimensions</Term></dt><dd>{size.millimeters.map(v => Math.round(v)).join(' × ')} mm</dd></div>}
+            <div><dt><Term tip="How far a spot at full strength has been told to grow. 100% means its edges want to be twice their starting length. Weaker spots grow less, in proportion.">Target strain</Term></dt><dd>{percent(disk.strain)}</dd></div>
           </dl>
           {surfaceGrowth && <div className="group-field"><span id="fold-size-label" data-tip="How big the folds grow over the whole surface. Change it any time: what has grown stays, and growth carries on at the new size.">Fold size</span>
             <div className="button-row three" role="group" aria-labelledby="fold-size-label">
@@ -1226,23 +1274,25 @@ export function App() {
             </div>
             {!foldNow && <p className="hint">Remesh edge length is set under Simulation › Advanced. Choose a size to use Fold size again.</p>}
           </div>}
-          {rimLayers.length > 0 && rimLayers[0].kind === 'rim' && <>
-            <Slider label="Rim fold size" value={foldSize} display={foldSize < 0.33 ? 'Fine' : foldSize < 0.66 ? 'Medium' : 'Broad'} min={0} max={1} step={0.05}
-              title="How big a rim's folds grow: sets rim growth width and bend stiffness together. Finer folds need a narrow field and a soft sheet." onChange={setFoldSize} />
-            <p className="hint">Rim width {percent(rimLayers[0].width)} · bend {percent(mechanics.bending, 1)}. Smaller folds also need a small Remesh edge length.</p>
+          {rimWidths.length > 0 && <>
+            <Slider label="Rim fold size" value={Math.min(RIM_FOLD_RANGE[1], Math.max(RIM_FOLD_RANGE[0], rimWidths[0]))}
+              display={rimWidths[0] < 0.15 ? 'Fine' : rimWidths[0] < 0.25 ? 'Medium' : 'Broad'} min={RIM_FOLD_RANGE[0]} max={RIM_FOLD_RANGE[1]} step={0.01}
+              title={`How big a rim's folds grow: scales ${rimWidths.length > 1 ? "every rim's growth width" : "the rim's growth width"} and the bend stiffness together. Finer folds need a narrow field and a soft sheet.`} onChange={setRimFold} />
+            <p className="hint">Rim {rimWidths.length > 1 ? 'widths' : 'width'} {rimWidths.map(width => percent(width)).join(', ')} · bend {percent(mechanics.bending, 1)}. Smaller folds also need a small Remesh edge length.</p>
           </>}
-          {!surfaceGrowth && !rimLayers.length && <p className="hint">Add a rim layer, or apply the Brain folds preset, to set the fold size.</p>}
+          {!surfaceGrowth && !rimWidths.length && <p className="hint">Add a rim layer, or apply the Brain folds preset, to set the fold size.</p>}
         </section>
         <section><h2>Stats</h2>
           <dl>
-            <div><dt data-tip="Steps run so far, including blocked ones.">Timeline step</dt><dd>{step}</dd></div>
-            <div><dt data-tip="Edges split to add detail as the surface grows.">Edge splits</dt><dd>{disk.splits}</dd></div>
-            <div><dt data-tip="Triangles in the surface now.">Triangles</dt><dd>{(disk.indices.length / 3).toLocaleString()}</dd></div>
-            <div><dt data-tip="Vertices now, and the most growth can add. Raise the limit under Simulation › Advanced.">Vertices</dt><dd>{(disk.positions.length / 3).toLocaleString()} / {disk.growthBudget.toLocaleString()}</dd></div>
-            <div><dt data-tip="Places where touching folds were pushed apart in the last step.">Contact corrections · last step</dt><dd>{disk.lastContactCorrections}</dd></div>
-            <div><dt data-tip="Steps undone because folds would have passed through each other.">Blocked steps</dt><dd>{disk.rejectedSteps}</dd></div>
-            <div><dt data-tip="Growth slows after a blocked step, then recovers. 100% is full speed.">Growth speed after contact</dt><dd>{Math.round(disk.growthThrottle * 100)}%</dd></div>
+            <div><dt><Term tip="Steps run so far, including blocked ones.">Timeline step</Term></dt><dd>{step.toLocaleString()}</dd></div>
+            <div><dt><Term tip="Edges split to add detail as the surface grows.">Edge splits</Term></dt><dd>{disk.splits.toLocaleString()}</dd></div>
+            <div><dt><Term tip="Triangles in the surface now.">Triangles</Term></dt><dd>{(disk.indices.length / 3).toLocaleString()}</dd></div>
+            <div><dt><Term tip="Vertices now, and the most the mesh can have. Raise the limit under Simulation › Advanced.">Vertices</Term></dt><dd>{(disk.positions.length / 3).toLocaleString()} / {disk.growthBudget.toLocaleString()}</dd></div>
+            <div><dt><Term tip="Places where touching folds were pushed apart in the last step.">Contact corrections · last step</Term></dt><dd>{disk.lastContactCorrections.toLocaleString()}</dd></div>
+            <div><dt><Term tip="Steps undone because folds would have passed through each other.">Blocked steps</Term></dt><dd>{disk.rejectedSteps.toLocaleString()}</dd></div>
+            <div><dt><Term tip="Growth slows after a blocked step, then recovers. 100% is full speed.">Growth speed after contact</Term></dt><dd>{Math.round(disk.growthThrottle * 100)}%</dd></div>
           </dl>
+          {!input?.brain && slowMesh?.about === 'growth' && <p className="hint">{slowMesh.text}</p>}
           {slowed && <p className="hint">Blocked steps slowed growth so folds don't pass through each other. A larger Repel distance usually means fewer blocked steps.</p>}
           {detailLimit && <p className="hint">{mechanics.unlimitedDetail
             ? `Reached ${NO_LIMIT_VERTICES.toLocaleString()} vertices, as large a sheet as Growth Studio can open again as an STL.`
@@ -1259,7 +1309,7 @@ export function App() {
           </div>
           <p className="hint">Presets replace layers and growth settings. The current shape is kept.</p>
         </section>
-        <Variants disk={disk} source={input} mechanics={mechanics} layers={layers} onUse={useVariant} />
+        <Variants disk={disk} source={input} mechanics={mechanics} mmPerUnit={mmPerUnit} layers={layers} onUse={useVariant} />
       </TabPanel>
       <TabPanel idBase="output" id="file" value={rightTab}>
         <section><h2>Project</h2>
@@ -1289,7 +1339,7 @@ export function App() {
           </>}
           <label data-tip={canThicken ? 'Give the sheet a wall and close its open rims, so Export writes a solid ready for slicing.'
             : 'A closed shape is a solid already. Turn this on to smooth it and cut a flat base, so Export writes a solid ready for slicing.'}><span>{canThicken ? 'Add thickness' : 'Print solid'} <input type="checkbox" checked={thickness.on}
-            onChange={event => changeThickness({ on: event.currentTarget.checked })} /></span></label>
+            onChange={event => { changeThickness({ on: event.currentTarget.checked }); setSolidAside(false) }} /></span></label>
           {(solidOn || closedOn) && <>
             <div className="group-field"><span id="smooth-label">Smooth surface</span>
               <div className="button-row three" role="group" aria-labelledby="smooth-label">
@@ -1314,7 +1364,7 @@ export function App() {
                   : sharpCount === 0 ? `This shape has no edges that bend more than ${thickness.sharpAngle}° where it hasn't grown, so there is nothing to bevel. Lower Sharp edge angle to find softer ones.`
                     : `${sharpCount === null ? 'Some edges may bend' : `${sharpCount.toLocaleString()} mesh ${sharpCount === 1 ? 'edge bends' : 'edges bend'}`} more than ${thickness.sharpAngle}° in the starting shape where it hasn't grown, such as the edge around a flat bottom. At 0% they stay sharp, so a print sits flat on the bed. Higher values round them more; 100% is as smooth as the rest of the surface.${sharpCount === null ? ' The count shows when growth pauses.' : ''}`}
               onChange={bevel => changeThickness({ bevel })} />
-            {input && <div className="group-field edge-choices"><span>Edges</span>
+            {(canEdges || edgeChoices.length > 0) && <div className="group-field edge-choices"><span>Edges</span>
               {!edgeChoices.length && <p className="hint">Choose loops of the starting shape's edges with the Edges tool (D) above the 3D view, to keep them sharp or round them on the print.</p>}
               {edgeChoices.map((choice, i) => <div className="edge-choice" key={choice.id}>
                 <div className="edge-choice-head"><span>Loop {i + 1}, {loopLength(choice).toFixed(0)} mm{choice.closed ? '' : ', with ends'}</span>
@@ -1355,8 +1405,8 @@ export function App() {
             </div>
             {!input && <label data-tip="The default disk has no units. Export scales the solid so its longest side is this long.">Longest side (mm)
               <NumberField min={10} max={1000} step="5" value={thickness.size} onValue={size => changeThickness({ size: size ?? 100 })} /></label>}
-            <label data-tip="Show the solid in the 3D view while growth is paused. Growth itself always uses the thin sheet."><span>Show in 3D view <input type="checkbox" checked={thickness.show}
-              onChange={event => { const show = event.currentTarget.checked; setThickness(current => ({ ...current, show })) }} /></span></label>
+            <label data-tip="Show the solid in the 3D view while growth is paused. Growth itself always uses the thin sheet."><span>Show in 3D view <input type="checkbox" checked={solidWanted}
+              onChange={event => switchSolid(event.currentTarget.checked)} /></span></label>
             <p className="hint" role="status">{active ? 'The wall is checked when growth pauses.'
               : printFailed ? printFailed
               : printPending || !solid ? 'Updating the print…'
@@ -1364,8 +1414,8 @@ export function App() {
                 : crossings.failed ? "The wall couldn't be checked in this browser. The solid still exports."
                 : crossings.leaks ? `The solid isn't closed along ${crossings.leaks.toLocaleString()} ${crossings.leaks === 1 ? 'edge' : 'edges'}, where the surface pinches to a point or its faces are turned inconsistently. Repair the STL in your CAD tool before printing.`
                 : crossings.pairs ? (disk.initialOverlap || disk.ignoringOverlaps
-                  ? `The surface already crosses itself, so the wall does too, in ${crossingCount}${thickness.show ? ', shown in pink' : ''}. Combine the bodies in your CAD tool before printing.`
-                  : `The wall crosses itself in ${crossingCount}${thickness.show ? ', shown in pink' : ''}, where folds come closer together, or bend more tightly, than the wall is thick. Most slicers merge these. For a clean solid, use a thinner wall.`)
+                  ? `The surface already crosses itself, so the wall does too, in ${crossingCount}${shownSolid ? ', shown in pink' : ''}. Combine the bodies in your CAD tool before printing.`
+                  : `The wall crosses itself in ${crossingCount}${shownSolid ? ', shown in pink' : ''}, where folds come closer together, or bend more tightly, than the wall is thick. Most slicers merge these. For a clean solid, use a thinner wall.`)
                   : `Closed solid with no crossings, ${(solid!.indices.length / 3).toLocaleString()} triangles${smoothPasses ? `, smoothed ${smoothPasses === 2 ? 'twice' : 'once'} before the wall` : ''}${smoothPasses && sharpCount
                     ? thickness.bevel <= 0 ? ', sharp edges kept' : thickness.bevel >= 1 ? ', sharp edges rounded' : `, sharp edges beveled ${percent(thickness.bevel)}` : ''}${roundedText}.`}</p>
           </>}
@@ -1374,18 +1424,18 @@ export function App() {
               onChange={event => changeThickness({ flatBase: event.currentTarget.checked })} /></span></label>
             {thickness.flatBase && <Slider label="Base cut" value={baseCut} display={`${baseCut.toFixed(1)} mm`} min={baseRange[0]} max={baseRange[1]} step={0.5}
               title="How much is cut off the bottom. A deeper cut gives a wider base to stand on." onChange={cut => changeThickness({ baseCut: cut })} />}
-            <label data-tip="Show the print solid in the 3D view while growth is paused. Growth itself always uses the grown surface."><span>Show in 3D view <input type="checkbox" checked={thickness.show}
-              onChange={event => { const show = event.currentTarget.checked; setThickness(current => ({ ...current, show })) }} /></span></label>
+            <label data-tip="Show the print solid in the 3D view while growth is paused. Growth itself always uses the grown surface."><span>Show in 3D view <input type="checkbox" checked={solidWanted}
+              onChange={event => switchSolid(event.currentTarget.checked)} /></span></label>
             <p className="hint" role="status">{active ? 'The solid is checked when growth pauses.'
               : printFailed ? printFailed
               : printPending || !closedPrint ? 'Updating the print…'
               : !crossings ? 'Checking the solid…'
                 : crossings.failed ? "The solid couldn't be checked in this browser. It still exports."
                 : crossings.leaks ? `The solid isn't closed along ${crossings.leaks.toLocaleString()} ${crossings.leaks === 1 ? 'edge' : 'edges'}, where the surface pinches to a point. Repair the STL in your CAD tool before printing.`
-                : crossings.pairs && (disk.initialOverlap || disk.ignoringOverlaps) ? `The surface already crosses itself, so the solid does too, in ${crossingCount}${thickness.show ? ', shown in pink' : ''}. Combine the bodies in your CAD tool before printing.`
+                : crossings.pairs && (disk.initialOverlap || disk.ignoringOverlaps) ? `The surface already crosses itself, so the solid does too, in ${crossingCount}${shownSolid ? ', shown in pink' : ''}. Combine the bodies in your CAD tool before printing.`
                 : crossings.pairs ? (smoothPasses
-                  ? `The smoothed surface crosses itself in ${crossingCount}${thickness.show ? ', shown in pink' : ''}, where folds bend more tightly than smoothing can follow. Most slicers merge these. For a clean solid, use less smoothing: with Smooth surface off, the solid is the grown surface, which growth keeps from crossing${roundedCount ? ', and its rounds, which are left sharp where they would cut through it' : ''}.`
-                  : `The solid crosses itself in ${crossingCount}${thickness.show ? ', shown in pink' : ''}. Most slicers merge these.`)
+                  ? `The smoothed surface crosses itself in ${crossingCount}${shownSolid ? ', shown in pink' : ''}, where folds bend more tightly than smoothing can follow. Most slicers merge these. For a clean solid, use less smoothing: with Smooth surface off, the solid is the grown surface, which growth keeps from crossing${roundedCount ? ', and its rounds, which are left sharp where they would cut through it' : ''}.`
+                  : `The solid crosses itself in ${crossingCount}${shownSolid ? ', shown in pink' : ''}. Most slicers merge these.`)
                   : `Closed solid with no crossings, ${(closedPrint!.indices.length / 3).toLocaleString()} triangles${smoothPasses ? `, smoothed ${smoothPasses === 2 ? 'twice' : 'once'}` : ''}${smoothPasses && sharpCount
                     ? thickness.bevel <= 0 ? ', sharp edges kept' : thickness.bevel >= 1 ? ', sharp edges rounded' : `, sharp edges beveled ${percent(thickness.bevel)}` : ''}${roundedText}${thickness.flatBase ? `. The bottom ${baseCut.toFixed(1)} mm is cut flat` : ''}.`}</p>
           </>}
@@ -1396,7 +1446,8 @@ export function App() {
               : canThicken ? 'Save the current surface as a binary STL for CAD or slicing. It is an open sheet, so add thickness before printing.' : 'Save the current surface as a binary STL for CAD or slicing.')}
               onClick={() => void exportMesh('stl')}>Export STL</button>
           </div>
-          <p className="hint" role="status">{exportStatus || (exportBlocked && !active ? exportBlocked : solidOn ? 'Exports the solid.' : canThicken ? 'The surface is an open sheet. Add thickness to print it.'
+          <p className="hint" role="status">{exportStatus || (exportBlocked && !active ? exportBlocked : solidOn ? 'Exports the solid.' : canThicken ? (input ? 'The surface is an open sheet. Add thickness to print it.'
+            : `An open sheet with no real size yet: a slicer would read it as ${Math.max(...size.extent).toFixed(0)} mm wide. Add thickness to print it and to set its size.`)
             : closedOn ? 'Exports the print solid.' : 'The surface is closed, a solid already. Turn on Print solid to smooth it or cut a flat base.')}</p>
         </section>
       </TabPanel>
@@ -1415,10 +1466,10 @@ export function App() {
     {showHelp && <Modal label="Keyboard shortcuts" onClose={() => setShowHelp(false)}>
         <h2>Keyboard shortcuts</h2>
         <dl>{SHORTCUTS.map(([key, action]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{action}</dd></div>)}</dl>
-        <p className="hint">Hover any control, or move to it with Tab, to see what it does.</p>
+        <p className="hint">{touchScreen ? 'Tap a word with a dotted line to see what it means.' : 'Hover any control, or move to it with Tab, to see what it does.'}</p>
         <div className="confirm-actions">
-          <button type="button" data-tip="Show the three-step guide over the 3D view again." onClick={() => { setShowHelp(false); setShowQuickStart(true) }}>Show quick start</button>
-          <button type="button" className="primary" data-autofocus onClick={() => setShowHelp(false)}>Close</button>
+          <button type="button" data-tip="Show the short guide over the 3D view again." onClick={() => { setShowHelp(false); setShowQuickStart(true) }}>Show quick start</button>
+          <button type="button" className="primary" data-autofocus data-tip="Go back to the model." data-key="Esc" onClick={() => setShowHelp(false)}>Close</button>
         </div>
     </Modal>}
     <TooltipLayer />
@@ -1433,6 +1484,7 @@ function PresetGlyph({ id }: { id: string }) {
     coral: 'M4 22 q4 -10 7 -2 q3 -12 8 -1 q4 -6 6 1 q3 -14 9 -2 q3 -5 6 4',
     collar: 'M4 12 q18 22 36 0',
     bloom: 'M4 22 q5 -14 10 0 q5 -14 10 0 q5 -14 10 0 M4 26 q2 -3 4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0 t4 0',
+    'collar-upright': 'M4 6 q4 18 18 18 q14 0 18 -18 M13 8 q2 9 6 15 M31 8 q-2 9 -6 15',
     brain: 'M6 22 c-4 -10 4 -18 12 -15 c4 -5 14 -4 16 3 c6 1 7 10 2 13 c-1 4 -6 5 -9 3 c-3 3 -9 3 -11 -1 c-4 1 -8 0 -10 -3 M14 10 q3 4 0 8 M24 9 q-2 5 2 9 M30 15 q-4 2 -3 6',
   }
   return <svg viewBox="0 0 44 30" className="preset-glyph" aria-hidden="true"><path d={paths[id]} fill="none" stroke="currentColor" strokeWidth="2" /></svg>

@@ -23,6 +23,12 @@ it('gives four different values around the one in use', () => {
   }
 })
 
+it('names each value in the unit of its slider', () => {
+  expect(VARIED.repelDistance.format(0.02, 50)).toBe('1.00 mm')
+  expect((['width', 'bending', 'growthRate', 'coreStiffness'] as const).map(setting => (VARIED[setting] as { format: (value: number, mm: number) => string }).format(0.005, 50)))
+    .toEqual(['1%', '0.5%', '0.50%', '0.50%'])
+})
+
 it('never varies a setting past what a saved project can hold', () => {
   // Bend stiffness 20% × 1.6 and Growth rate 0.6% × 1.5 did, and the project saved from that variant was refused.
   for (const setting of settings) for (const share of [0.5, 0.75, 1]) for (const value of variantValues(setting, share * VARIED[setting].max)) {
@@ -35,5 +41,5 @@ it('opens projects saved from the variants of 0.20.0 and before, which could go 
   for (const mechanics of [{ bending: 0.3 * 1.6 }, { growthRate: 0.008 * 1.5 }, { repelDistance: 24 }]) {
     expect(deserializeDiskProject(project(mechanics)).mechanics).toMatchObject(mechanics)
   }
-  expect(() => deserializeDiskProject(project({ bending: 0.6 }))).toThrow(/invalid design data/)
+  expect(() => deserializeDiskProject(project({ bending: 0.6 }))).toThrow('missing or damaged')
 })

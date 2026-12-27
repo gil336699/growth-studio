@@ -6,6 +6,16 @@ type Picker = (options: { suggestedName: string; types: { description: string; a
 
 export type SaveResult = 'saved' | 'downloaded' | 'cancelled' | 'failed'
 
+// What to tell someone about a save. A browser of its own, such as Safari, puts a download in its Downloads folder; one
+// inside another app may do nothing with it, and there the advice to use a browser helps.
+export function saveMessage(result: SaveResult, filename: string, userAgent = navigator.userAgent) {
+  if (result === 'saved') return `Saved ${filename}.`
+  if (result === 'cancelled') return 'Save cancelled.'
+  if (result === 'failed') return `Couldn’t save ${filename}. Check that there is room on the disk, then try again.`
+  const ownBrowser = /(Safari|Firefox)\//.test(userAgent) && !/Electron|FBA[NV]|Instagram|Line\//.test(userAgent)
+  return ownBrowser ? `Saved ${filename} to your Downloads.` : `Download requested for ${filename}. If no file appears, open Growth Studio in Chrome or Safari.`
+}
+
 export async function saveFile(filename: string, data: BlobPart, type: string, description: string): Promise<SaveResult> {
   const picker = (window as unknown as { showSaveFilePicker?: Picker }).showSaveFilePicker
   if (picker) {

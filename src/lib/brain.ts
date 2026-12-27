@@ -14,13 +14,14 @@ type Mechanics = typeof DISK_DEFAULTS
 // at the new size.
 export const FOLD_SIZES: Record<FoldSize, { label: string; spacing: number; remeshLength: number; tip: string }> = {
   fine: { label: 'Fine', spacing: 0.045, remeshLength: 0.07, tip: 'More, smaller folds. Grows more slowly.' },
-  medium: { label: 'Medium', spacing: 0.055, remeshLength: 0.09, tip: 'Folds a little smaller than a real brain’s, as in the reel.' },
+  medium: { label: 'Medium', spacing: 0.055, remeshLength: 0.09, tip: 'Medium folds, as in the reel.' },
   broad: { label: 'Broad', spacing: 0.065, remeshLength: 0.11, tip: 'Fewer, wider folds. Grows fastest.' },
 }
 export const FOLD_ORDER: FoldSize[] = ['fine', 'medium', 'broad']
 
 // The built-in brain's bounding-sphere radius in solver units. Uploads have radius 1, so Fold size's lengths are scaled
-// by the shape's radius over this, and one recipe gives folds of the same size compared with any shape.
+// by the shape's radius over this. Folds then come out about the same size compared with any shape, if its own triangles
+// are no larger than the size's and it has vertices left to split: a coarse file's folds stay wide at every size.
 export const BRAIN_RADIUS = 1.173
 // The built-in brain is shown and exported 150 mm from front to back, a little smaller than an adult brain.
 export const BRAIN_LENGTH_MM = 150
@@ -31,7 +32,7 @@ export const BRAIN_CONTINUE = 140
 export const BRAIN_START_EDGE = 10
 
 export const BRAIN_CREDIT = {
-  text: 'Brain shape based on “Brain Model” by Nevit Dilmen, NIH 3D, CC BY 4.0. Smoothed, cerebellum removed, halves joined.',
+  text: 'Brain shape based on “Brain Model” by Nevit Dilmen, NIH 3D, CC BY 4.0. Smoothed, cerebellum and brainstem removed, halves joined.',
   short: 'Shape: Nevit Dilmen, NIH 3D (CC BY 4.0)',
   url: 'https://3d.nih.gov/entries/3dpx-002739',
 }
@@ -80,13 +81,13 @@ export function foldSizeOf(remeshLength: number, radius = BRAIN_RADIUS): FoldSiz
   return FOLD_ORDER.find(size => Math.abs(foldLength(size, radius) - remeshLength) <= 0.01 * remeshLength) ?? null
 }
 
-export function brainLayers(): GrowthLayer[] {
-  return [createLayer('surface', { name: 'Cortex' }), createLayer('paint')]
+export function brainLayers(builtin = false): GrowthLayer[] {
+  return [createLayer('surface', builtin ? { name: 'Cortex' } : {}), createLayer('paint')]
 }
 
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
-// Where the built-in brain doesn't grow, as erase weights: the inner walls between the halves (near z = 0) and the
-// middle of the base, as in the paper's simulations.
+// Where the built-in brain doesn't grow, as erase weights: the inner walls between the halves (near z = 0), as in the
+// paper's simulations, and a narrow strip along the middle of the base. The paper leaves out a similar but wider area.
 export function brainErase(rest: ArrayLike<number>) {
   const erase = new Float32Array(rest.length / 3)
   for (let v = 0; v < erase.length; v++) {

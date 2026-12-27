@@ -2,10 +2,11 @@ import { Line as FatLine, OrbitControls } from '@react-three/drei'
 import { Canvas, useFrame, type ThreeEvent } from '@react-three/fiber'
 import { type ComponentRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, Line, LineBasicMaterial, MOUSE, NeutralToneMapping, Quaternion, TOUCH, Vector3,
-  type WebGLRenderer,
+  BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, Line, LineBasicMaterial, MathUtils, MOUSE, NeutralToneMapping, Quaternion, TOUCH, Vector3,
+  type PerspectiveCamera, type WebGLRenderer,
 } from 'three'
 import type { BrushSettings, DiskView, Overlay } from '../lib/diskProject'
+import { fitDistance, freeShare, middleOf } from '../lib/frameView'
 import { symmetricPoints, verticalAxis } from '../lib/symmetry'
 import type { Tool } from '../lib/tools'
 import type { DiskSession } from '../lib/diskSession'
@@ -333,7 +334,25 @@ export function Viewport(props: SheetProps & {
     canvas.addEventListener('webglcontextlost', () => setTimeout(() => { if (canvas.isConnected && gl.getContext().isContextLost()) setLost(true) }, 1000))
     canvas.addEventListener('webglcontextrestored', () => setLost(false))
   }
-  useEffect(() => { controls.current?.reset() }, [props.cameraKey])
+  // Frame goes back to the first view, and farther out along it when the model has outgrown it.
+  const framed = useRef(props.disk)
+  useEffect(() => { framed.current = props.disk })
+  useEffect(() => {
+    const orbit = controls.current
+    if (!props.cameraKey || !orbit) return
+    orbit.reset()
+    const points = framed.current.positions, camera = orbit.object as PerspectiveCamera
+    const boxes = (name: string) => [...document.querySelectorAll(name)].map(element => element.getBoundingClientRect())
+    const free = freeShare(orbit.domElement!.getBoundingClientRect(), { beside: boxes('.side-panel'), above: boxes('.floating-bar'), below: boxes('.timeline') })
+    // A little air around it.
+    const tanY = 0.94 * Math.tan(MathUtils.degToRad(camera.fov / 2))
+    const back = camera.position.clone().sub(orbit.target), middle = middleOf(points)
+    const tans = [tanY * camera.aspect * free.x, tanY * free.y] as const
+    if (fitDistance(points, [0, 0, 0], back.toArray(), ...tans) <= back.length()) return
+    orbit.target.set(...middle)
+    camera.position.copy(orbit.target).add(back.setLength(fitDistance(points, middle, back.toArray(), ...tans)))
+    orbit.update()
+  }, [props.cameraKey])
   // From below and a little to the side, at the same distance, so the undersides that need support face the camera.
   useEffect(() => {
     const orbit = controls.current
