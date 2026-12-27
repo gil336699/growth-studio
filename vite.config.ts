@@ -8,5 +8,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'node',
+    // GitHub's machine runs the tests about three times slower than a recent Mac, past the usual 5 s for some of them.
+    testTimeout: 30_000,
   },
 })
