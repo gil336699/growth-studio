@@ -32,6 +32,14 @@ describe('a finger on a slider', () => {
     touch.down(100, 300)
     expect(touch.change('0.9')).toBe(false)
     expect(touch.up(101, 302)).toBe('0.9')
+    // A drag that ends where it began isn't one: the slider is where the drag left it.
+    touch.down(100, 300)
+    expect(touch.change('0.9')).toBe(false)
+    touch.move(130, 300)
+    expect(touch.change('1')).toBe(true)
+    touch.move(101, 300)
+    expect(touch.change('0.91')).toBe(true)
+    expect(touch.up(101, 300)).toBeNull()
     // A tap that changed nothing asks for nothing.
     touch.down(100, 300)
     expect(touch.up(100, 300)).toBeNull()

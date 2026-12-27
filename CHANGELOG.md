@@ -1,5 +1,31 @@
 # Growth Studio Changelog
 
+## 0.21.0 2026-12-26
+
+Fixes from three reviews of 0.20.1, by a user, a developer and a UI/UX tester, and from a check of what the app's texts claim.
+
+- **On phones the 3D view keeps 60% of the screen.** Only the tools stand over it. The timeline, and the settings of the brush and of Print check, now come below it. Before, they stood over it too, and on a small phone (360 × 640) Print check left a strip of 10 px of the model. **Undo** stands with the brush's settings; before, it was cut off at the screen's edge. Swiping the page over a slider no longer changes that setting.
+- **Frame shows the whole model.** Frame (F) moves back until a grown model fits between the panels. Before, it only went back to the first view, and a disk grown to 2.4 times its size ran under the panels and past the bottom of the window.
+- **Flat base closes shapes that cross themselves.** Where bodies touch or overlap, or folds cross, the cut along the bottom could stay open, so a slicer might fill it wrongly: on a keychain tag, along up to 839 edges. Some shapes stopped with an error. Now each body that stands on the bed gets its own cap. Shapes whose cut closed before are cut exactly as before.
+- **Each preset stops where it should.** Bloom after Collar kept Collar's stop, so it ended at step 401 of its 700. Now every preset brings its own stop, and clears the phases another preset had set. Phases you made yourself stay.
+- **Rim fold size can be moved back.** It scales every rim's width and the bend together, and going back gives what you had. Before, it set them to values of its own: moving it and putting it back changed the bend from 6.5% to 12.2%, and gave all of Bloom's rims one width.
+- **The Mesh menu shows its lines on a closed shape.** The print solid covers them, so on a paused brain Triangles, Voronoi and Cell fans changed nothing. Choosing one now puts the print solid aside, and Surface brings it back.
+- **Voronoi and Cell fans draw every border.** On uploads, borders that run exactly along an edge of the mesh were left out: 15 on a pot. On the default disk, lines at the rim of a dense mesh cut straight across its ruffles, up to 256 of them; now they follow the rim.
+- **Easier to read and to press.** All text reaches a contrast of 4.5:1, also where a white model lies behind the glass. Before, 41 of the 113 texts on the first screen fell short, and the "Mesh detail limit" warning stood at 1.7:1. Controls are at least 28 px high, or 44 px on touch screens. With the system's Increase contrast on, every control shows its edge.
+- **The keyboard works everywhere.** In Safari, Tab stays inside an open dialog, and no shortcut acts on the page behind one. In Chrome, shortcuts keep working after you move a slider, flip a switch or use a menu. The words with a dotted underline explain themselves with Tab, and with a tap on touch screens.
+- **Quick start goes all the way to a print.** It has a fourth step, how to export one, and closes the first time you press Play growth. Buttons that are off while the model grows, such as Snapshot, say so.
+- **A damaged file says what is wrong with it.** An empty file, one that is cut short, one that isn't a mesh, and a project from a newer version each get their own message, with what to do next. Before, they all read "It could not be read as an STL mesh" or "missing or invalid design data". A binary STL with a stray byte at its end no longer slips past the size limit.
+- **Smaller fixes**
+  - After Stop, the status reads Paused, not "Contact corrected last step", which looked like an error.
+  - Save and Export say where the file went. They used to tell people in Safari to open Safari.
+  - The timeline no longer jumps up by 23 px when you click it, and each snapshot's mark stands where the handle stops for it.
+  - Grow anyway is asked once per file, not again after Reset or back at step 0.
+  - The Edges tool is off on the built-in brain, which has no designed edges. While it's on, Print check colors and counts the surface it shows.
+  - Explore › Variants gives Repel distance in millimeters, as its slider does.
+  - Continuing from a variant clears what was said about the last export.
+  - Without Add thickness, the line under Export says how wide a slicer would read the default disk: 2 mm at the start.
+- **Texts that were wrong.** Target strain is how far a spot at full strength has been told to grow; with noise or a weak layer, no spot may get that far. Erase removes paint and blocks the other layers in one stroke. Mesh detail limit is the most vertices the mesh can have, not the most growth can add. Medium folds are wider than a real brain's, not smaller. Damping above about 30% only makes the sheet settle more slowly. One Fold size can give wider folds on a coarse file. A rim preset can bend a flat bottom by up to about half a millimeter, unless **Hold parts that don't grow** is on (README › Known limits).
+
 ## 0.20.1 2026-12-26
 
 - **The default disk no longer freezes the page as it grows, or takes it down.** The page itself worked out the lines of the Voronoi view, again each time the disk got new points, and twice the points took it four times as long: in Safari's engine 0.6 s at 1,000 points and 10 s at 4,000. Near 5,000 points it failed, and an error there blanked the whole page, with any unsaved work. With **No limit** on, that came within a minute or so. 0.19.2 and earlier did the same; 0.20.0 only got there sooner, since it grows faster. Now a background worker makes the lines, 550 times as fast at 4,000 points (0.02 s), and the page only draws them. In WebKit, Safari's engine, the disk grew with No limit for 8 minutes, to 36,000 points, without a pause longer than 0.09 s.
@@ -82,7 +108,7 @@
   - If it stands on a flat bottom, the bottom and the lowest fifth of the wall don't grow and are held still, so it keeps standing flat on the bed. The same happens when you apply Brain folds to an open surface. Reset now paints that back; before, Reset cleared it with the rest of the paint.
 - **Print solid.** On a closed shape, File › Export mesh has **Print solid** instead of Add thickness: the grown surface itself, smoothed with **Smooth surface**, **Sharp edge angle** and **Bevel sharp edges** as a sheet is, and cut by **Flat base** and **Base cut**. Before, a voxel outer layer was built around it.
   - Nothing is merged, so close folds stay two surfaces. The app checks the solid as it checks a sheet's wall, and shows any crossings in pink.
-  - On the built-in brain grown 142 steps, the Light-smoothed solid with a 5 mm flat base has 107,516 triangles, every edge shared by two faces, and stands on 10.8 cm². On a fully grown brain it builds in about 0.15 s, measured in Node; the outer layer took 2 to 4 s in the app.
+  - On the built-in brain grown 142 steps, with Fold size changed to Fine at step 83, the Light-smoothed solid with a 5 mm flat base has 107,516 triangles, every edge shared by two faces, and stands on 10.8 cm². On a fully grown brain it builds in about 0.15 s, measured in Node; the outer layer took 2 to 4 s in the app.
 - **Sharp edges stay sharp only where the surface hasn't grown.** Where it grew, a designed edge folds with it, and keeping it sharp made smoothing fold the surface over it: the pen holder grown 160 steps at Medium crossed itself in 18 places when Light-smoothed, and now in none; grown at Fine and then Broad, 56 places became 5, at tight folds. Edges that don't grow, such as one around a held flat bottom, stay sharp as before.
 - **Fold size works on any shape, at any time.** It moved to the Form tab, and shows whenever something grows over the whole surface. It changes only the split length, so growth carries on at the new size with nothing rebuilt, also on an upload. Before, it rebuilt an uploaded STL before growth.
   - Its lengths scale to the shape, so a size gives folds of the same size compared with any shape.

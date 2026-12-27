@@ -104,7 +104,13 @@ it('grows a brain on at another fold size from where it is, with room for the fi
   expect(fine.rejectedSteps).toBeLessThan(5)
 }, 60000)
 
-it('scales Fold size to the shape, so a size gives folds of the same size compared with any shape', () => {
+it('calls the growing layer a cortex on a brain only', () => {
+  // A flower pot has none.
+  expect(brainLayers(true)[0].name).toBe('Cortex')
+  expect(brainLayers()[0].name).toBe('Whole surface')
+})
+
+it('scales the split length of a Fold size to the shape', () => {
   // The built-in brain keeps the reel's lengths; an upload, which has radius 1, gets them scaled down.
   const brain = builtInBrainSource(brainFile('medium'), 'medium')
   expect(boundingRadius(brain.positions)).toBeCloseTo(BRAIN_RADIUS, 2)

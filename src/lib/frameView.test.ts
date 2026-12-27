@@ -33,6 +33,11 @@ describe('framing the model', () => {
     }
   })
 
+  it('turns around the middle of the model', () => {
+    expect(middleOf([0, 5, 0, 4, 1, -6, 1, 2, -1])).toEqual([2, 3, -3])
+    expect(middleOf([])).toEqual([0, 0, 0])
+  })
+
   it('counts only what the panels leave free around the middle', () => {
     const view = { left: 0, right: 1440, top: 0, bottom: 900 }
     const covers = {
@@ -40,6 +45,8 @@ describe('framing the model', () => {
       above: [{ left: 312, right: 1140, top: 12, bottom: 52 }], below: [{ left: 312, right: 1140, top: 740, bottom: 888 }],
     }
     expect(freeShare(view, covers)).toEqual({ x: 420 / 720, y: 290 / 450 })
+    // Bars that reach lower than the dock does up, as two rows of them on a tablet do.
+    expect(freeShare(view, { beside: [], above: [{ left: 12, right: 1428, top: 12, bottom: 210 }], below: covers.below.map(dock => ({ ...dock, top: 800 })) })).toEqual({ x: 1, y: 240 / 450 })
     expect(freeShare(view, { beside: [], above: [], below: [] })).toEqual({ x: 1, y: 1 })
     // On a phone the panels stand under the view, and the bars and dock can cover nearly all of it.
     const phone = { left: 10, right: 380, top: 70, bottom: 710 }

@@ -941,6 +941,7 @@ export function App() {
     const snap = next.snapNow()
     setSnapshots(current => keepSnapshots([...current.filter(s => s.mark.step < snap.mark.step), snap]))
     touch()
+    clearMessages()
     setNotice('Continuing from the chosen variant.')
   }
 

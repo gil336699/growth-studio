@@ -8,7 +8,7 @@ It's based on Tallinen et al., "On the growth and form of cortical convolutions"
 
 | Place | What it does |
 | --- | --- |
-| Starting surface card | **Default disk**, **Built-in brain** and **Upload STL**. An uploaded STL is used as it is. An open surface, such as a vase, grows from its rims; a closed shape grows over its whole surface with Brain folds. The built-in brain's credit shows while it's loaded. |
+| Starting surface card | **Default disk**, **Built-in brain** and **Upload STL or OBJ**. An uploaded file is used as it is. An open surface, such as a vase, grows from its rims; a closed shape grows over its whole surface with Brain folds. The built-in brain's credit shows while it's loaded. |
 | Form | **Fold size** (Fine, Medium, Broad) whenever something grows over the whole surface. A rim's folds have their own slider, **Rim fold size**. |
 | Growth field | A **Whole surface** layer, for any model. |
 | Simulation | A **Core** section, for any model: **Core firmness** and **Core growth**. **Contact in growth field** sets **Repel distance** in millimeters, from 0 to 12 mm. |
@@ -23,7 +23,7 @@ These values reproduce the reel's model (run g2b):
 | Setting | Value |
 | --- | --- |
 | Growth | Whole surface, 0.3% a step (the app default), linear |
-| Not growing | The built-in brain: the inner walls between the halves and the middle of the base. An upload standing on a flat bottom, whenever the whole surface grows: the bottom and the lowest fifth of its wall, held still. Both are erased paint, painted again on Reset. |
+| Not growing | The built-in brain: the inner walls between the halves, as in the paper, and a narrow strip along the middle of the base, where the paper leaves out a wider one. An upload standing on a flat bottom, whenever the whole surface grows: the bottom and the lowest fifth of its wall, held still. Both are erased paint, painted again on Reset. |
 | Bend stiffness | 0.2 |
 | Core firmness | 0.005 per solver pass |
 | Core growth | 10% of the surface's growth |
@@ -31,7 +31,9 @@ These values reproduce the reel's model (run g2b):
 | Mesh detail limit | 3.5× |
 | Stop at | Step 420 |
 
-Fold size sets the split length during growth. In this model, folds come out about three mesh edges wide. The lengths are the built-in brain's; on any other shape they're scaled by its bounding-sphere radius over the built-in brain's, 1.173, so a size gives folds of the same size compared with the shape. An upload has radius 1.
+Fold size sets the split length during growth. In this model, folds come out about three mesh edges wide. The lengths are the built-in brain's; on any other shape they're scaled by its bounding-sphere radius over the built-in brain's, 1.173. An upload has radius 1.
+
+The split length is only the longest an edge may get, so a file's own triangles matter too, and one size can give wider folds on one file than on another. A coarse file reaches its vertex limit early, and then every size gives the same wide folds: a sphere of 642 vertices stopped at 6,594 by step 100, with folds 45% of its radius wide at Fine, Medium and Broad alike. With **No limit** on, the same file gave 20%, 31% and 33%.
 
 | Fold size | Built-in brain | An upload |
 | --- | --- | --- |
@@ -62,7 +64,7 @@ Switching mid-growth doesn't give exactly the shape a fresh start at that size w
    - Where the shared edges close into a loop, as around a face whose outline both bodies' meshes have in common, the loop cuts that face off from each body, so no body is closed. The STL is refused, with how to combine the bodies.
    - A closed surface whose faces can't all face outward, such as a one-sided surface, is refused.
    - An STL whose open edges add up to at most a tenth of its bounding sphere's circumference looks almost closed, like a CAD export with a hairline gap. It grows as an open surface from its gaps, with a note saying how to close them. The length is measured, not the share of edges, so a finely meshed cup with a real opening isn't mistaken for one.
-3. Prepare it as any upload: long edges are split to the Fold size's split length, up to 300 new vertices; flat patches are remeshed and triangles balanced.
+3. Prepare it as any upload: long edges are split to the Fold size's split length, until the mesh has 900 vertices, or 300 more than the file has if that is more; flat patches are remeshed and triangles balanced.
 4. Apply the recipe. If the shape stands on a flat bottom, the bottom and the lowest fifth of the wall don't grow, fading out by 30% of the height, and **Hold parts that don't grow** keeps them still, so the print still stands flat on the bed.
 
 Applying the Brain folds preset to an open surface that stands on a flat bottom, such as a vase base, holds its bottom the same way.
@@ -83,8 +85,9 @@ A closed shape is a solid already, so it prints as it grew:
 1. **Smooth surface** runs Loop subdivision on the grown surface: Off, Light or Strong for 0, 1 or 2 passes, four times the triangles each. Edges of the starting shape that bend more than **Sharp edge angle** stay sharp where the surface hasn't grown: both their ends grew at most 10% in length. **Bevel sharp edges** rounds them partly, as semi-sharp creases do. This is the same smoothing an open sheet gets before its wall. A level that would pass 400,000 triangles is unavailable.
    - Where the surface grew, a designed edge has folded with it, so it's smoothed like the rest. Kept sharp there, smoothing folds the surface over it. The pen holder grown 160 steps at Medium has 610 sharp edges, of which 256 haven't grown, around its held bottom. With all 610 kept, its Light-smoothed solid crossed itself in 18 places; with the 256, in none, and it still stood on all 55.3 cm² of its bottom. A larger Repel distance didn't help: at 3 mm, with all 610 kept, it crossed in 47 places.
 2. **Rounds** chosen with the Edges tool are made next, on loops that haven't grown (lib/roundEdges). While smoothing, a loop to round is kept fully sharp and followed through each pass. Then a ball of the round's radius rolls along it, touching the faces on both sides. Where those faces leave the loop in directions an angle α apart, the circle touches each face r / tan(α/2) from the loop. The faces within that distance are cut along rows, and each point there moves onto the circle. The move is worked out at the loop's points and blended along each loop edge, so it changes smoothly along the loop. Points beyond the touching line stay exactly where they were. A loop that can't take the round is left sharp, and the card says why: it doesn't close all the way round; another sharp edge meets it, as at a box's corner; the round would reach another sharp edge or an open rim, meet itself across a narrow face, or curve more tightly than the round (each edge of the loop must keep at least 15% of its length on the touching line); its faces meet at less than 10°; a face would turn over; or the round would cut through to another part of the surface, as a large round on a pot's thin wall cuts into the pot. That last is found by testing the round's faces against every face near them, by how long the lines are where faces cross, so a shape that crossed itself already isn't blamed on the round. A round is also left sharp when it would leave the wall behind it thinner than 0.8 mm, or than the shape's own walls beside it where those are thinner: the wall left is measured into the solid from each point the round moves, along the round's normal, and the shape's own walls from the middle of each face the round reaches and from its touching lines, as it was. A ray from the middle of a face that would leave through the edge's other side within the round's reach crosses the edge's own wedge, most of which the round cuts away, so that hit doesn't count and the ray carries on past it; at an edge sharper than a right angle it would make the walls seem as thin as the wedge. A round is left sharp when the wall it leaves is under 98% of the thinnest allowed, a margin for its facets. A 3 mm round on a pot with 1.2 mm walls would leave 0.45 mm at the corner, r − √2 (r − 1.2).
-   - A round on an edge that sits on the bed starts with its steepest overhang: with 0.2 mm layers, a 2 mm round's second layer hangs 0.43 mm past its first, about a line width. Keep such an edge sharp or its round small; a 45° chamfer, made in your CAD tool, prints cleaner there.
+   - A round on an edge that sits on the bed starts almost flat, which is its worst overhang: with 0.2 mm layers, a 2 mm round's second layer hangs 0.43 mm past its first, about a line width. Keep such an edge sharp or its round small; a 45° chamfer, made in your CAD tool, prints cleaner there.
 3. **Flat base** cuts the solid flat at its lowest point plus **Base cut**. A round that lies wholly below the cut is cut away with it, and its card says so. Triangles crossing the floor are clipped, and the cut is closed with a flat cap facing down, triangulated with its holes kept, so a ring gets a ring-shaped base. The solid stays watertight.
+   - Where the shape crosses itself, or its bodies touch or overlap, the outlines the cut leaves cross too. Then the outlines are split where they meet, and each part of the floor gets as many caps as bodies stand on it, so every wall still ends in a cap (lib/crossingCap).
 4. The solid is checked in a worker, as an open sheet's wall is: that every edge is shared by two faces, and where it crosses itself. On a fully grown brain, 420 steps and 33,012 triangles, it builds in 16 ms at Light, 132,048 triangles, and 149 ms with a 5 mm flat base, measured in Node, best of three.
 
 Nothing is merged: folds that come close stay two surfaces. **Repel distance** keeps folds apart while they grow. Folds closer than your nozzle width, about 0.4 mm, fuse in print, so keep it at least that; a fold that overhangs another can still sag onto it. At 0 mm, folds in the growth field may touch.
@@ -99,7 +102,7 @@ In every solver pass, each vertex moves a share of the way toward its anchor:
 
 - `k` is Core firmness.
 - `rest` is the vertex's place on the starting shape.
-- `c` is the centre of the starting shape's bounding box. Edge splits don't move it, so a saved and reopened model continues exactly.
+- `c` is the centre of the starting shape's bounding box. Edge splits don't move it, so a saved and reopened model keeps it. A reopened model grows on as the saved one would have, or very nearly: where parts touch, contacts can be corrected in another order, which on a pot that crosses itself moved points by up to 0.0003 of its radius in 12 steps.
 - At a firmness of 0 the core is off.
 
 ## Credits

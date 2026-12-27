@@ -681,7 +681,7 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
       }
       holdAnchors()
       // The core's anchors: the starting shape, scaled about its bounding-box center as the core grows. Edge splits
-      // add midpoints inside that box, so the center never moves and a reopened model continues exactly.
+      // add midpoints inside that box, so the center never moves and a reopened model keeps it.
       const core = mechanics.coreStiffness
       const coreScale = 1 + mechanics.coreGrowth * strain
       if (core > 0 && !coreCenter) {

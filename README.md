@@ -32,22 +32,22 @@ Each push to `main` builds the app and publishes it to GitHub Pages through `.gi
 The 3D view fills the window, and the controls float above it on translucent glass, in the style of Apple's Liquid Glass. The look follows the system's light or dark appearance, and its Reduce transparency and Increase contrast settings.
 
 - **Top left.** The app name and the **?** button for shortcuts and the quick start.
-- **Left panel.** The starting surface, **Default disk**, **Built-in brain** or **Upload STL or OBJ**, and any warnings about the mesh. Below it, the **Growth field** tab holds the growth layers and the **Simulation** tab holds growth rate, stopping, gravity, contact, and advanced settings.
-- **Top of the 3D view.** Tools (Orbit, Paint, Erase, Smooth, Undo) on the left. Choosing a brush tool shows its size, strength, hardness, and symmetry just below. Color overlay, mesh view, ghost, and framing on the right. Choosing **Print check** shows the support angle and what it counted just below.
+- **Left panel.** The starting surface, **Default disk**, **Built-in brain** or **Upload STL or OBJ**, and any warnings about the mesh. Below it, the **Growth field** tab holds the growth layers and the **Simulation** tab holds growth rate, stopping, the soft core, gravity, contact, and advanced settings.
+- **Top of the 3D view.** Tools (Orbit, Paint, Erase, Smooth, Edges, Undo) on the left. Choosing a brush tool shows its size, strength, hardness, and symmetry just below. Color overlay, mesh view, ghost, and framing on the right. Choosing **Print check** shows the support angle and what it counted just below.
 - **Bottom of the 3D view.** The timeline dock: **Play growth**, **Step**, and **Reset**, the status, scrubbing, snapshots, and phases.
 - **Right panel.** **Form** shows measurements, Fold size, and stats. **Explore** has presets and variants. **File** saves, opens, and exports, and shows a dot when there are unsaved changes.
 
-On tablets the 3D view sits on top, with both panels below it. On phones everything is in one column.
+On tablets the 3D view sits on top, with both panels below it. On phones everything is in one column: the 3D view takes 60% of the screen's height, with only the tools over it, and the brush's settings, with **Undo**, the timeline and the panels come below it.
 
 ## Help in the app
 
 - **Hover any control**, or move to it with Tab, to see a short description of what it does, with its keyboard shortcut. Buttons that are unavailable say why, for example why Play is off.
-- **Terms with a dotted underline**, such as Target strain, explain themselves on hover.
-- **Quick start** shows three steps on the first visit. Reopen it from the **?** button.
+- **Terms with a dotted underline**, such as Target strain, explain themselves on hover, with Tab, or with a tap.
+- **Quick start** shows four steps on the first visit, from picking a surface to exporting a print, and closes the first time you press Play growth. Reopen it from the **?** button.
 
 ## Workflow
 
-1. **Starting surface.** Use the default disk, the built-in brain, or **Upload STL or OBJ** (both in millimetres). The file is used as it is: open rims are detected automatically, and a closed shape grows over its whole surface with Brain folds (see [Brain folds](#brain-folds)). Or send a mesh from [Remesh Studio](https://gil336699.github.io/remesh-studio/) (see [From Remesh Studio](#from-remesh-studio)).
+1. **Starting surface.** Use the default disk, the built-in brain, or **Upload STL or OBJ** (both in millimeters). The file is used as it is: open rims are detected automatically, and a closed shape grows over its whole surface with Brain folds (see [Brain folds](#brain-folds)). Or send a mesh from [Remesh Studio](https://gil336699.github.io/remesh-studio/) (see [From Remesh Studio](#from-remesh-studio)).
 2. **Growth layers.** Decide where growth comes from. Each layer has a strength, its own settings, and optional timing.
 3. **Brush.** Pick Paint, Erase, or Smooth above the 3D view and brush growth onto the model, even while it grows. On an uploaded STL, **Edges** shows its designed edges: click one to choose its loop, to keep it sharp or round it on the print (see [Thickness for printing](#thickness-for-printing)).
 4. **Grow.** Press **Play growth** in the timeline dock, step in batches, or run a recipe of phases. **Relax only** lets the form settle without adding growth.
@@ -55,7 +55,7 @@ On tablets the 3D view sits on top, with both panels below it. On phones everyth
 6. **Save and export.** **Save project** writes an editable `.growthstudio.json` file. **Export OBJ** or **Export STL** writes the current surface in the STL's original coordinates, unless **Center exported mesh** is checked.
 7. **Make it printable.** The surface is an open sheet. Turn on **Add thickness** under **File › Export mesh** to export a solid instead (see [Thickness for printing](#thickness-for-printing)). Choose **Print check** in the Color menu, or press P, to see what will need support (see [Print check](#print-check)).
 
-The app asks before Reset, Upload STL or OBJ, Default disk, Open project, or a mesh sent from Remesh Studio would discard unsaved work. Growth Lab disk projects also open.
+The app asks before Reset, Default disk, Built-in brain, Upload STL or OBJ, Open project, or a mesh sent from Remesh Studio would discard unsaved work. Growth Lab disk projects also open.
 
 ### From Remesh Studio
 
@@ -63,11 +63,11 @@ The app asks before Reset, Upload STL or OBJ, Default disk, Open project, or a m
 
 - A mesh Remesh Studio remeshed is marked as prepared, so Growth Studio doesn't rebuild its flat areas with its own grid, and a flat bottom or a part kept as it is stays as it was made. Its edges are only split again where they are too long: 1 split and 2 flips on Remesh Studio's sample vase at 4 mm.
 - On an open surface, **Remesh edge length** is set to the split length it was remeshed for, divided by the model's radius. If that falls outside 0.05–0.25, the nearest is used and the status says so. A closed shape grows with Brain folds, whose Fold size sets its own split length.
-- Both apps must be on the same site, gil336699.github.io, to hand meshes over; the mesh waits in the browser's storage until it is read, at most a day.
+- Both apps must be on the same site, gil336699.github.io, to hand meshes over; the mesh waits in the browser's storage until it is read. One older than a day is deleted the next time the app opens.
 
 ## Brain folds
 
-Brain folds grows a closed shape the way a brain folds. The whole surface grows over a soft core, so the extra surface buckles into folds instead of inflating the shape. It's based on Tallinen et al., "On the growth and form of cortical convolutions" (*Nature Physics*, 2016), where a gel copy of a smooth fetal brain folded in minutes.
+Brain folds grows a closed shape the way a brain folds. The whole surface grows over a soft core, so the extra surface buckles into folds instead of inflating the shape. It's based on Tallinen et al., "On the growth and form of cortical convolutions" (*Nature Physics*, 2016), where a gel copy of a smooth fetal brain folded in minutes. It's a look-alike, not the paper's model: here the size of the folds follows the size of the triangles, not the thickness of a cortex.
 
 1. Choose **Built-in brain** in the Starting surface card: a smooth brain made from an MRI scan, 150 mm long. Or choose **Upload STL or OBJ** and pick a closed shape of your own.
 2. Press **Play growth**. It folds and stops at step 420, with the folds from the Instagram reel.
@@ -77,13 +77,13 @@ Brain folds grows a closed shape the way a brain folds. The whole surface grows 
 | --- | --- |
 | Built-in brain | Loads the built-in brain with the reel's recipe, at the last Fold size chosen. |
 | Upload STL or OBJ | A closed STL or OBJ is used as it is, so thin walls and designed edges stay, and grows with the Brain folds recipe. Faces turned the wrong way are turned back, and a sealed hollow's inner wall keeps facing into the hollow. Bodies exported together that touch open as separate closed bodies, each facing outward. If the edges they share close into a loop, as around a face whose outline both meshes have in common, the STL is refused, with how to combine the bodies. An STL whose open edges are short, like a hairline gap, opens as an open surface, with a note saying how to close them. If it stands on a flat bottom, the bottom and the lowest fifth of the wall don't grow and are held still, also after Reset, so it keeps standing flat on the bed: a pen holder with 2.4 mm walls, grown 161 steps, still stood on all 55 cm² of its flat bottom. |
-| Fold size (Form) | **Fine**, **Medium** or **Broad**: more, smaller folds, or fewer, wider ones. Medium is the reel. It shows whenever something grows over the whole surface. It changes only the split length, so at any time growth carries on at the new size, from where it is. The lengths scale to the shape's size, so a size gives folds of the same size compared with any shape. Only the built-in brain, before it grows, is swapped for the brain meshed at that size. If growth had stopped at Stop at, the stop moves 140 steps on. |
+| Fold size (Form) | **Fine**, **Medium** or **Broad**: more, smaller folds, or fewer, wider ones. Medium is the reel. It shows whenever something grows over the whole surface. It changes only the split length, so at any time growth carries on at the new size, from where it is. The lengths scale to the shape's size, but the file's own triangles matter too, so one size can give wider folds on one file than on another. A coarse file reaches its vertex limit early, and then every size gives the same wide folds: turn on **No limit** for finer ones. Only the built-in brain, before it grows, is swapped for the brain meshed at that size. If growth had stopped at Stop at, the stop moves 140 steps on. |
 
 The recipe sets everything else, and each setting can still be changed. **Brain folds** under Explore › Presets applies it to any shape, at the chosen Fold size, and holds a flat bottom still the same way.
 
 | Setting | Value |
 | --- | --- |
-| Growth field | A **Whole surface** layer. On the built-in brain, the inner walls between the halves and the middle of the base are erased, as in the paper. |
+| Growth field | A **Whole surface** layer. On the built-in brain, the inner walls between the halves and a narrow strip along the middle of the base are erased. The paper leaves out the same walls and a wider strip. |
 | Core | Firmness 0.5%, growth 10% |
 | Bend stiffness | 20% |
 | Stop at | Step 420 |
@@ -100,7 +100,7 @@ Where layers overlap, the strongest one wins. Erase and noise apply on top.
 | --- | --- |
 | Rim | Grows inward from an open rim (or all rims) over a set width. Lobes grow from evenly spaced spots around the rim instead. |
 | Whole surface | Grows every part of the surface evenly. Use it for closed shapes, such as a brain, that have no rim to grow from. |
-| Painted | Growth painted with the brush. Erase removes paint first, then masks other layers. |
+| Painted | Growth painted with the brush. Erase removes paint and blocks the other layers in the same stroke; to take back paint only, use Undo. |
 | Point | A growing spot you place on the model, with a radius. |
 | Line | A band of growth along a line you draw on the model. |
 | Height ramp | Growth that increases from one height of the starting shape to another. |
@@ -114,7 +114,7 @@ Every layer can start and stop at timeline steps, and intensity keyframes ramp i
 
 | Setting | Effect |
 | --- | --- |
-| Smooth surface | **Off** uses the surface as it grew. **Light** smooths it once, before the wall on a sheet: four times the triangles, and most facets gone. **Strong** smooths it twice: sixteen times the triangles, smooth even on a coarse sheet. Smoothing is Loop subdivision; open rims follow a smooth curve through their own points, so a flat bottom rim stays flat. Edges that bend more than the Sharp edge angle in the starting shape, 30° by default, such as the edge around a vase base's flat bottom, stay sharp where the surface hasn't grown, so the print still sits flat on the bed. Where it grew, they fold with the surface and are smoothed like the rest: kept sharp, the folded edges of a pen holder grown with Brain folds made its Light-smoothed solid cross itself in 18 places. A very coarse sheet whose facets bend more than that keeps them too, unless you raise Sharp edge angle or Bevel. Folds soften a little: the upright Collar's solid is about 0.5 mm narrower. A level that would pass 400,000 triangles is unavailable, and its button says why. |
+| Smooth surface | **Off** uses the surface as it grew. **Light** smooths it once, before the wall on a sheet: four times the triangles, and most facets gone. **Strong** smooths it twice: sixteen times the triangles, smooth even on a coarse sheet. Smoothing is Loop subdivision; open rims follow a smooth curve through their own points, so a flat bottom rim stays flat. Edges that bend more than the Sharp edge angle in the starting shape, 30° by default, such as the edge around a vase base's flat bottom, stay sharp where the surface hasn't grown, so smoothing doesn't round the edge the print stands on. Where it grew, they fold with the surface and are smoothed like the rest: kept sharp, the folded edges of a pen holder grown with Brain folds made its Light-smoothed solid cross itself in 18 places. A very coarse sheet whose facets bend more than that keeps them too, unless you raise Sharp edge angle or Bevel. Folds soften a little: the upright Collar's solid is about 0.5 mm narrower. A level that would pass 400,000 triangles is unavailable, and its button says why. |
 | Sharp edge angle | How sharp an edge must be in the starting shape to stay sharp when smoothing: 30° by default, from 10° to 60°. Lower it to catch softer edges, such as a shallow chamfer; raise it to smooth the facets of a coarse mesh. On a pen holder whose 3 mm bottom chamfer bends 45° at the bed and 35° at the wall, Strong smoothing at 40° moved the outside of the chamfer's top edge by up to 0.5 mm; at 30° the exported solid matches the unsmoothed one within 0.07 mm. The tooltip says how many mesh edges are sharp at that angle. Projects saved with 0.12.0 open at 40°, the rule that version used. |
 | Bevel sharp edges | Rounds those sharp edges: **0%** keeps them sharp, higher values round them more, and **100%** rounds them like the rest of the surface, as 0.11 did. On a vase base with a flat bottom 60 mm across, grown with Lettuce edge and given a 1.2 mm wall, the Light-smoothed solid stands on a circle 61 mm across at 0%, and about 59 mm from 50% up. The tooltip says how many mesh edges are sharp, and the status line under the solid says whether they're kept, beveled or rounded. With Smooth surface off, on a sheet too large to smooth, or on a shape with no sharp edges (the default disk, the weave vase), it's unavailable and says why. Projects saved with 0.11 that use smoothing open at 100%, so they export as before. |
 | Edges | Loops of the starting shape's edges chosen with the **Edges** tool (D) above the 3D view, listed here. Click an edge to choose just its loop, Shift-click to add one, and Option-click to remove one; on a touch screen, tap to add and tap again to remove. Each loop is **Keep sharp** or **Round**. **Keep sharp** keeps a loop that closes all the way round fully sharp, whatever Smooth surface and Bevel do; a loop with ends, such as one edge of a box, is only as sharp at its ends as the edges it meets there, so with Bevel above 0% it fades out toward them. **Round** makes a true round of 0.5 to 10 mm, described under [Rounds](#rounds). |
@@ -128,7 +128,7 @@ With Smooth surface off, every fold of the grown surface is kept: the wall is of
 
 The print solid is made in a background worker, 0.1 s after each change while growth is paused, so the page stays responsive however long it takes: only drawing the new print happens on the page. While you change its settings, the 3D view keeps the last print, the Edges cards and the status line under the solid read **Updating the print…**, and Export is unavailable. A change while a print is being made stops it and starts the new one, so dragging a slider makes one print once it stops moving. Where a browser can't start the worker, the page makes the print itself, as before.
 
-On a **closed shape**, such as a brain, the switch is **Print solid**, since the shape is a solid already. Export writes the grown surface itself, smoothed with **Smooth surface**, **Sharp edge angle** and **Bevel sharp edges** as a sheet is, in millimeters. **Flat base** cuts it flat at the bottom, **Base cut** mm up (5 mm by default), so a print stands on the bed without supports under it; the cut is closed with a flat cap, its holes kept, so the solid stays watertight. Nothing is rebuilt or merged, so thin walls stay as they are and close folds stay two surfaces: folds closer than your nozzle width, about 0.4 mm, fuse in print, so keep **Repel distance** at least that. The app checks the solid each time growth pauses, as it checks a wall. On the built-in brain grown 142 steps, the Light-smoothed solid with a 5 mm flat base had 107,516 triangles, every edge shared by two faces, and stood on 10.8 cm². On a fully grown brain it builds in about 0.15 s, measured in Node.
+On a **closed shape**, such as a brain, the switch is **Print solid**, since the shape is a solid already. Export writes the grown surface itself, smoothed with **Smooth surface**, **Sharp edge angle** and **Bevel sharp edges** as a sheet is, in millimeters. **Flat base** cuts it flat at the bottom, **Base cut** mm up (5 mm by default), so a print stands on the bed without supports under it; the cut is closed with a flat cap, its holes kept, so the solid stays watertight, also where the shape crosses itself or its bodies touch or overlap. Nothing is rebuilt or merged, so thin walls stay as they are and close folds stay two surfaces: folds closer than your nozzle width, about 0.4 mm, fuse in print, so keep **Repel distance** at least that. The app checks the solid each time growth pauses, as it checks a wall. On the built-in brain grown 142 steps, with Fold size changed to Fine at step 83, the Light-smoothed solid with a 5 mm flat base had 107,516 triangles, every edge shared by two faces, and stood on 10.8 cm². On a fully grown brain it builds in about 0.15 s, measured in Node.
 
 ### Rounds
 
@@ -171,21 +171,23 @@ To grow a vase that prints without supports, let it grow upward: under **Simulat
 | --- | --- |
 | Growth field width | How far a rim layer reaches in. Narrower fields give smaller, more numerous folds. |
 | Brush size, strength, hardness | Brush radius, how much a pass adds, and how evenly it paints. A pen's pressure scales strength. |
-| Symmetry | Mirror strokes across the vertical axis, or repeat them radially. |
+| Symmetry | Mirror strokes across an upright plane through the middle, or repeat them around the vertical axis. |
 | Growth rate and curve | Expansion per step. **Linear** adds the same amount each step; **Compounding** adds a share of the current size. |
 | Bend stiffness | Resistance to tight folds. |
 | Core firmness, Core growth (Simulation › Core) | A soft core under the surface: how firmly it holds each point near its starting place, and how fast it grows compared with the surface. With a core, a growing closed shape buckles into folds instead of inflating. Off by default. |
 | Stop at | Stops playback at a size, target strain, or step. |
 | Fold size (Form) | How big folds grow over a whole surface: **Fine**, **Medium** or **Broad**. Change it any time; growth carries on at the new size. |
-| Rim fold size (Form) | Sets rim width and bend stiffness together, from fine to broad. |
+| Rim fold size (Form) | Scales every rim's width and the bend stiffness together, from fine to broad. Moving it back gives what you had. |
 | Gravity | Pulls on the growth field only. The rest of the model stays in place. |
-| Hold parts that don't grow | Under Gravity. Holds the parts with no growth exactly where they are, as gravity does, so an erased flat bottom stays on the bed while the rest folds. On whenever gravity is. |
+| Hold parts that don't grow | Under Gravity. Holds the parts with no growth exactly where they are, as gravity does, so an erased flat bottom stays on the bed while the rest folds. On whenever gravity is. Turn it on for a rim preset on a shape with a flat bottom: see [Known limits](#known-limits). |
 | Repel distance and strength | How far apart folds in the growth field stay when they meet, 0 to 12 mm, and how quickly they are pushed back. For printing, folds closer than your nozzle width, about 0.4 mm, fuse, and on a sheet the wall fills the gap too. On the default disk the millimeters are for the starting disk at its print size. |
-| Remesh edge length, Mesh detail limit (Simulation › Advanced) | Starting triangle size and how many vertices growth can add. **No limit** lets growth keep refining up to 240,000 vertices, about 480,000 triangles: as large a sheet as Growth Studio can open again. |
+| Remesh edge length, Mesh detail limit (Simulation › Advanced) | How long an edge gets before growth splits it, and how many vertices the mesh can have in all. **No limit** lets growth keep refining up to 240,000 vertices, about 480,000 triangles: as large a sheet as Growth Studio can open again. |
 
-The **Form** tab reports waves on each growing rim, size compared with the start, and dimensions in millimeters. The **Color** menu above the 3D view switches the overlay between the growth field, growth so far, recent contact, and the [print check](#print-check), and **Ghost** shows the starting shape.
+The **Form** tab reports waves on each growing rim, size compared with the start, and dimensions in millimeters. The **Color** menu above the 3D view switches the overlay between the growth field, growth so far, recent contact, and the [print check](#print-check), and **Ghost** shows the starting shape. **Frame** goes back to the first view, and farther out when the model has outgrown it, so all of it shows between the panels.
 
-In the **Explore** tab, **Presets** set layers and settings for common forms: lettuce edge, petal, coral, collar, collar upright, bloom, and brain folds. **Explore variants** grows four versions from the current shape with one setting changed, such as Bend stiffness or Core firmness, so you can continue the one you like.
+The **Mesh** menu sets what is drawn on the surface: nothing (**Surface**), the **Triangles** that grow, **Voronoi** cells, or **Cell fans**, the cells with lines to their centers. A cell is the part of the surface nearer to one vertex than to any other. On the default disk that is measured on the flat disk it started as, so the pattern grows with the sheet. On an upload it's measured in a straight line on the shape as it is now, so a cell can take in a patch across a thin wall or a narrow gap. A print solid has no such lines, so choosing one of those views puts the solid aside until you choose Surface again.
+
+In the **Explore** tab, **Presets** set layers, settings and where growth stops for common forms: lettuce edge, petal, coral, collar, collar upright, bloom, and brain folds. **Explore variants** grows four versions from the current shape that differ in one setting, such as Bend stiffness or Core firmness, so you can continue the one you like.
 
 ## Keyboard shortcuts
 
@@ -206,7 +208,7 @@ In the **Explore** tab, **Presets** set layers and settings for common forms: le
 
 ## How the simulation works
 
-Each edge in the growth field has a target length that increases as the sheet grows. Stretching and bending constraints move the surface toward those targets, and new triangles are added when edges grow long. Self-contact pushes apart vertices and faces, edges, and folds at sharp creases before they meet. When a step would still pass the surface through itself, the step is undone, the touching parts are separated, and growth slows until steps are accepted again.
+Each edge in the growth field has a target length that increases as the sheet grows. Stretching and bending constraints move the surface toward those targets, and new triangles are added when edges grow long. Self-contact pushes apart vertices and faces, edges, and folds at sharp creases before they meet. When a step would still pass the surface through itself, its movement and growth are halved, up to six times, until it no longer does. If even that fails, the step is undone, the touching parts are separated, and growth slows until steps are accepted again.
 
 With a core, each solver pass also pulls every point a little toward its place on the starting shape, scaled about the shape's center as the core grows. That is what makes a closed shape fold the way a brain does in Tallinen et al.'s gel and simulations. A thin sheet on a spring core makes rounded, wave-like folds; the paper's solid cortex creases inward, so its grooves are narrower and deeper.
 
@@ -214,7 +216,7 @@ This is a position-based design model. It is not a validated thin-shell or biolo
 
 ### Speed
 
-Most of a step goes to keeping the surface from passing through itself: for every point and edge, finding the nearest part of the surface within reach, and checking that no two faces cross. The faces sit in small groups in a tree. Each group keeps a list of the groups near it, made once a step and shared by the three searches, and patched when only a few points have moved, so a search reads a short list instead of walking down the tree. Before an exact test, a quick bound rules out edges farther than the closest found so far, and a quick test of which side of each face's plane the other face lies on rules out most pairs. Ties go to the face or edge the old search met first, and stretching and bending still move every point in the same order where it matters, so 0.20.0 grows the same shapes as 0.19.2, bit for bit, in under a third of the time.
+Most of a step goes to keeping the surface from passing through itself: for every point and edge, finding the nearest part of the surface within reach, and checking that no two faces cross. The faces sit in small groups in a tree. Each group keeps a list of the groups near it, made once a step and shared by the three searches, and patched when only a few points have moved, so a search reads a short list instead of walking down the tree. Before an exact test, a quick bound rules out edges farther than the closest found so far, and a quick test of which side of each face's plane the other face lies on rules out most pairs. Ties go to the face or edge the old search met first, and stretching and bending still move every point in the same order where it matters, so 0.20.0 grows the same shapes as 0.19.2, bit for bit, in 26 to 38% of the time on the models below.
 
 | Model | Steps | 0.19.2 | 0.20.0 | Faster |
 | --- | ---: | ---: | ---: | ---: |
@@ -241,7 +243,8 @@ The physics alone, in Node on an M1 Max, the best of three runs each, with each 
 - Stop takes effect after the step in progress, which on a dense mesh can take a few hundred milliseconds. The status reads Stopping… until then.
 - Opening a very large STL still pauses the page while the surface is prepared, about 6 seconds for 181,000 triangles.
 - Very dense growth, such as compounding beyond about 15 times the original size, blocks more steps and slows to a few steps per second.
-- STL files carry no units. Dimensions, and the wall of a thickened STL, are in millimeters.
+- STL files carry no units. Dimensions, and the wall of a thickened STL, are in millimeters. The default disk has no size of its own: without **Add thickness** it exports 2 units across at the start, which slicers and CAD tools read as 2 mm. Turn on Add thickness to set its size.
+- A rim preset can bend a flat bottom a little, since the whole sheet settles as its rim grows. With **Lettuce edge**, grown until it stops, the bottom of a vase base, 60 mm across, moved down by 0.24 to 0.51 mm, so it was no longer flat and only 12.2 of its 29.4 cm² touched the bed. With **Hold parts that don't grow** on, under Simulation › Gravity, it stayed flat, all 29.4 cm² of it. The Collar presets have gravity, which holds it too.
 - The print check counts faces on the mesh. It doesn't know your slicer's settings: a slicer skips very small overhangs, bridges short gaps, and adds supports only when they're switched on, so its result can differ a little. Turn on Add thickness to check the solid with its rims rather than the sheet.
 - The wall has one thickness everywhere; it cannot yet vary across the model.
 - Browsers may slow work in hidden tabs, so growth can slow down while the tab is hidden. The view catches up when you return.
@@ -255,7 +258,7 @@ The physics alone, in Node on an M1 Max, the best of three runs each, with each 
 - The wall a round leaves on a closed shape is measured from the round's rows, with a 2% margin under 0.8 mm. At a corner whose walls differ, the thinnest place can lie between rows, so a round can be made that leaves about 0.015 mm less than the margin allows.
 - Rounds still take a while on a dense mesh, though the page no longer waits for them. In Chrome, on a finely meshed vase base, 60 mm across and 98,000 triangles, 390,000 once Light smoothed, with a 1.2 mm wall and a 2 mm round on its bottom loop, a change to the round shows on the print about 2.0 s later, and a change to the wall without a round about 0.5 s later: each about 0.2 s later than in 0.18.0, since a print waits 0.1 s for further changes before it starts. The page pauses only to draw the new print, for under 0.1 s, and with Print check on, about 0.05 s more to count it. A click meanwhile is answered at once. In 0.18.0 the page froze for as long as the print took, 1.8 s with the round and 0.3 s without it, and a click on a tab or another control during it made the print start over.
 - Two smaller jobs for the print still run on the page, as in 0.18.0: counting the sharp edges that Bevel's tooltip reports, once for each Sharp edge angle, and finding the borders the Edges tool shows, each time that angle changes while the tool is on. On that vase base they take about 0.04 s and 0.12 s, and on an STL of 400,000 triangles about 0.4 s and 1 s.
-- A round on an edge that sits on the bed starts with its steepest overhang: with 0.2 mm layers, a 2 mm round's second layer hangs 0.43 mm past its first, about a line width, and a 0.5 mm round's 0.16 mm. Keep such an edge sharp or its round small; a 45° chamfer, made in your CAD tool, prints cleaner there.
+- A round on an edge that sits on the bed starts almost flat, which is its worst overhang: with 0.2 mm layers, a 2 mm round's second layer hangs 0.43 mm past its first, about a line width, and a 0.5 mm round's 0.16 mm. Keep such an edge sharp or its round small; a 45° chamfer, made in your CAD tool, prints cleaner there.
 - Smoothing a grown surface can make very tight folds cross. The status line says where, and Smooth surface off exports the grown surface, which growth keeps from crossing, with any rounds, which are left sharp where they would cut through it.
 - Rim presets grow from open rims, so on a closed shape only Brain folds and paint grow.
 
@@ -275,7 +278,7 @@ npm run build
 - `src/lib/`: STL and OBJ import, the handoff from Remesh Studio (`handoff.ts`, the same file as in Remesh Studio), project files, export, thickness for printing (`thicken.ts`), presets, readouts, and symmetry
 - `src/lib/printSolid.ts`: the print solid for the File tab's settings and the Edges tool's loops, from `sheetSolid.ts` (a sheet smoothed by `smoothSheet.ts`, rounded by `roundEdges.ts` and given its wall by `thicken.ts`) or `closedSolid.ts` (a closed shape's). `usePrintSolid.ts` has it made in `printSolid.worker.ts`, or on the page where the worker can't start, and `solidCheck.worker.ts` checks that it's closed and where it crosses itself
 - `src/lib/printCheck.ts`: the print check (what needs support, what sits on the bed, and low points), counted for the view by `usePrintCheck.ts` and colored by `src/components/printShader.ts`
-- `src/lib/brain.ts` and `src/assets/brain/`: the Brain folds recipe, Fold size, and the built-in brain at three fold sizes. `src/lib/upload.ts` reads an STL as it is and checks a closed one with `meshCheck.ts`; `closedSolid.ts` and `cutFlat.ts` make a closed shape's print solid. The design is in [docs/brain-mode.md](docs/brain-mode.md)
+- `src/lib/brain.ts` and `src/assets/brain/`: the Brain folds recipe, Fold size, and the built-in brain at three fold sizes. `src/lib/upload.ts` reads an STL as it is and checks a closed one with `meshCheck.ts`; `closedSolid.ts` and `cutFlat.ts` make a closed shape's print solid, and `crossingCap.ts` closes the cut of one that crosses itself. The design is in [docs/brain-mode.md](docs/brain-mode.md)
 
 Growth Studio was split out of Growth Lab at commit `2837c65`.
 

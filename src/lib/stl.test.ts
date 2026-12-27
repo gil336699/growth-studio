@@ -49,6 +49,15 @@ describe('triangle count before import', () => {
     new DataView(file).setUint32(80, triangles, true)
     expect(stlTriangleCount(file)).toBe(triangles)
   })
+
+  it('believes the count in a binary STL only as far as its bytes go', () => {
+    const box = stl(boxTriangles(30, 20, 10))
+    expect(stlTriangleCount(box.slice(0, 84 + 7 * 50 + 20))).toBe(7)
+    // More bytes after the triangles, as some tools leave.
+    const longer = new Uint8Array(box.byteLength + 500)
+    longer.set(new Uint8Array(box))
+    expect(stlTriangleCount(longer.buffer)).toBe(12)
+  })
 })
 
 describe('a file that can’t be read says what is wrong with it and what to do', () => {
@@ -61,7 +70,14 @@ describe('a file that can’t be read says what is wrong with it and what to do'
     const stray = new Uint8Array(box.byteLength + 1)
     stray.set(new Uint8Array(box))
     expect(why(stray.buffer)).toBe('read')
+    // Some CAD tools start a binary STL with the word that starts a text one, and some tools a text one with a blank line.
+    const named = box.slice(0)
+    new Uint8Array(named).set(new TextEncoder().encode('solid Part 1'))
+    expect(why(named)).toBe('read')
+    expect(stlTriangleCount(named)).toBe(12)
+    expect(why(text(`\r\n solid x\n${facet.repeat(3)}endsolid x\n`))).toBe('read')
     expect(why(new ArrayBuffer(0))).toBe('The file is empty. Export or download it again.')
+    expect(why(stl(boxTriangles(0, 0, 0)))).toBe('All its points lie in one place, so it has no size. Export it again.')
     expect(why(box.slice(0, 84 + 7 * 50 + 20))).toBe('It is cut short: only 7 of its 12 triangles are there. Export or download it again.')
     expect(why(text(`solid x\n${facet.repeat(3)}facet normal 0`))).toBe('It is cut short: the end of the file is missing. Export or download it again.')
     expect(why(text('solid x\nendsolid x\n'))).toBe('It has no triangles. Export or download it again.')
