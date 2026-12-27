@@ -1,6 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
-import { formatDimension, prepareGeometry, StlImportError } from './stl'
+import { formatDimension, prepareGeometry, SLOW_TRIANGLES, slowMeshNotice, StlImportError } from './stl'
 
 describe('prepareGeometry', () => {
   it('centers a valid triangle and reports metadata', () => {
@@ -41,5 +41,31 @@ describe('triangle count before import', () => {
     // The estimate assumes about 250 bytes per facet, typical of CAD exports; this sample is terser.
     expect(stlTriangleCount(ascii)).toBeGreaterThan(10)
     expect(stlTriangleCount(ascii)).toBeLessThan(80)
+  })
+})
+
+// The advice has to fit where the triangles came from. Up to 0.20.0 a disk that growth had refined past 30,000 triangles
+// was told to reduce its file in Fusion.
+describe('the notice about a slow mesh', () => {
+  const mesh = { triangles: 60_000, splits: 0, fromRemeshStudio: false, stopRefining: null }
+
+  it('says nothing up to 30,000 triangles', () => {
+    expect(slowMeshNotice({ ...mesh, triangles: SLOW_TRIANGLES })).toBeNull()
+    expect(slowMeshNotice({ ...mesh, triangles: SLOW_TRIANGLES + 2 })).toContain('30,002 triangles')
+  })
+
+  it('says to make a dense file lighter, where it was made', () => {
+    expect(slowMeshNotice(mesh)).toMatch(/reduce the file to under 30,000 \(Fusion/)
+    expect(slowMeshNotice({ ...mesh, fromRemeshStudio: true })).toMatch(/larger Triangle size, to under 30,000/)
+    // Still dense without what growth added.
+    expect(slowMeshNotice({ ...mesh, splits: 14_000, stopRefining: 'No limit' })).toMatch(/reduce the file/)
+  })
+
+  it('names the setting that stops growth refining it, while it still does', () => {
+    const grown = { ...mesh, splits: 29_000 }
+    expect(slowMeshNotice({ ...grown, stopRefining: 'No limit' })).toMatch(/turn off No limit under Simulation › Advanced\.$/)
+    expect(slowMeshNotice({ ...grown, stopRefining: 'Mesh detail limit' })).toMatch(/lower Mesh detail limit under Simulation › Advanced\.$/)
+    expect(slowMeshNotice(grown)).toMatch(/growth has refined .* stays responsive\.$/)
+    for (const stopRefining of ['No limit', 'Mesh detail limit', null] as const) expect(slowMeshNotice({ ...grown, stopRefining })).not.toMatch(/Fusion|file/)
   })
 })

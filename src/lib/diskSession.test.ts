@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { createGrowingDisk, DISK_DEFAULTS } from '../physics/growingDisk'
 import { createLayer } from '../physics/growthLayers'
 import { createSimulationRunner, type FromRunner, type ToRunner } from '../physics/simulationRunner'
@@ -136,4 +136,38 @@ it('keeps the worker running when Stop is pressed until the current step finishe
   await settle()
   expect(session.clock).toBe(clock)
   session.release()
+}, 30000)
+
+it('shows a slow disk step by step during Step, and lets Stop in between', async () => {
+  // Each look at the clock comes 50 ms after the last, as if every step took that long. Until 0.20.0 the disk ran all
+  // the steps asked for before it showed any: at 36,000 vertices, 15 s for Step's 100.
+  let now = 0
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now += 50)
+  try {
+    const session = createDiskSession(createGrowingDisk(), { source: null, createWorker: inProcessWorker })
+    const seen: number[] = []
+    session.subscribe(() => seen.push(session.clock))
+    await playToEnd(session, 12, CONFIG)
+    expect(session.clock).toBe(12)
+    expect(seen.some(step => step > 0 && step < 12)).toBe(true)
+    const run = playToEnd(session, 400, CONFIG)
+    session.subscribe(() => { if (session.clock > 12) session.stop() })
+    await run
+    expect(session.clock).toBeGreaterThan(12)
+    expect(session.clock).toBeLessThan(412)
+    session.release()
+  } finally { clock.mockRestore() }
+}, 30000)
+
+it('stops at the same step at every Playback speed', async () => {
+  const stopAt = { kind: 'strain' as const, value: 0.0171 }, stops: number[] = []
+  for (const stepsPerUpdate of [1, 4, 5]) {
+    const session = createDiskSession(createGrowingDisk(), { source: null, createWorker: inProcessWorker })
+    const run = await playToEnd(session, null, { ...CONFIG, stepsPerUpdate, stopAt })
+    expect(run.reason).toMatch(/^Stopped at 2% target strain/)
+    stops.push(session.clock)
+    session.release()
+  }
+  // 0.3 % a step, so the sixth step is the first past 1.71 %.
+  expect(stops).toEqual([6, 6, 6])
 }, 30000)

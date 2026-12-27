@@ -13,7 +13,7 @@ import { ViewportBars } from './components/ViewportBars'
 import { BRUSH_TOOLS, rimName, type Tool } from './lib/tools'
 import { useMediaQuery } from './lib/useMediaQuery'
 import { createDiskSession, type DiskSession } from './lib/diskSession'
-import type { PlayConfig, Snap } from './lib/playback'
+import { keepSnapshots, type PlayConfig, type Snap } from './lib/playback'
 import {
   BRUSH_DEFAULTS, deserializeDiskProject, serializeDiskProject, STOP_DEFAULTS, THICKNESS_DEFAULTS,
   type BrushSettings, type DiskView, type Overlay, type Phase, type StopAt, type Thickness,
@@ -28,7 +28,7 @@ import { SHARP_ANGLE_RANGE, sharpEdges, SMOOTH_MAX_TRIANGLES, smoothPassesFor, u
 import { createGrowingDisk, DISK_DEFAULTS, diskGravityDirection, NO_LIMIT_VERTICES, type BrushMode, type DiskSnapshot, type StrokePoint } from './physics/growingDisk'
 import type { GrowthLayer, Vec3 } from './physics/growthLayers'
 import { growthExportPositions, type GrowthStlSource } from './physics/growthStl'
-import { isObj, MAX_TRIANGLES, objTriangleCount, remeshStudioHeader, SLOW_TRIANGLES, stlTriangleCount } from './lib/stl'
+import { isObj, MAX_TRIANGLES, objTriangleCount, remeshStudioHeader, SLOW_TRIANGLES, slowMeshNotice, stlTriangleCount } from './lib/stl'
 import { checkRecord, deleteRecord, HANDOFF_CHANNEL, pruneRecords, recordToStl, waitForRecord, type ChannelMessage } from './lib/handoff'
 import {
   boundingRadius, BRAIN_CONTINUE, BRAIN_CREDIT, BRAIN_RADIUS, BRAIN_START_EDGE, BRAIN_STOP, brainErase, brainLayers, brainMechanics, FOLD_ORDER, FOLD_SIZES,
@@ -43,7 +43,6 @@ import { usePrintSolid } from './lib/usePrintSolid'
 import { PRINT_ANGLE_DEFAULT } from './lib/printCheck'
 
 type Mechanics = typeof DISK_DEFAULTS
-const MAX_SNAPSHOTS = 80
 // A surface that already crosses itself can cross in millions of places once thickened, so counting stops here.
 const CROSSING_LIMIT = 1000
 // Repel distance's ceiling in solver units, the project's range: 12 mm on an STL smaller than 1.2 mm per unit would pass it.
@@ -90,9 +89,6 @@ const keptCreases = (disk: DiskSession, angle: number) => ungrownEdges(creasesOf
 // A shape's radius for Fold size: the built-in brain is the reference the lengths are set for, so its three meshes, which
 // measure a little differently (1.173 to 1.182), all use its exact lengths; any other shape is measured.
 const sourceRadius = (source: GrowthStlSource | null) => source?.brain ? BRAIN_RADIUS : source ? boundingRadius(source.positions) : 1
-// Keep the newest snapshots; thin out older ones when the list is full.
-const keepSnapshots = (snaps: Snap[]) => snaps.length <= MAX_SNAPSHOTS ? snaps
-  : snaps.filter((_, i) => i === 0 || i >= snaps.length / 2 || i % 2 === 0)
 
 function Slider({ label, value, display, min, max, step, title, onChange, disabled }: {
   label: string; value: number; display: string; min: number; max: number; step: number; title: string
@@ -481,7 +477,7 @@ export function App() {
     if (fromClosed) { setThickness(THICKNESS_DEFAULTS); setStopAt(STOP_DEFAULTS); setPhases([]) }
     setCenterExport(false)
     setEdgeChoices([]); setHoverLoop(null)
-    // Cell outlines on a very dense mesh are slow and hide the form, so start large meshes on the plain surface.
+    // Cell outlines on a very dense mesh hide the form, so start large meshes on the plain surface.
     setView(current => fresh.indices.length / 3 > SLOW_TRIANGLES ? 'smooth' : !fromClosed && current === 'fans' ? 'fans' : 'cells')
     setTool('orbit')
     setOverlay('field')
@@ -699,9 +695,13 @@ export function App() {
     const filename = `${name}.${format}`
     const result = await saveFile(filename, data, format === 'obj' ? 'text/plain' : 'model/stl', format === 'obj' ? 'OBJ mesh' : 'STL mesh')
     const written = result === 'saved' || result === 'downloaded'
-    setExportStatus(describe(result, filename) + (made && written
-      ? ` Solid with a ${thickness.wall} mm wall${sideName ? ` on the ${sideName}` : ''}, ${(indices.length / 3).toLocaleString()} triangles${input ? '' : `, ${thickness.size} mm on its longest side`}.`
-      : layer && written ? ` Closed solid, ${(indices.length / 3).toLocaleString()} triangles${thickness.flatBase ? `, the bottom ${baseCut.toFixed(1)} mm cut flat` : ''}.` : ''))
+    if (!written || !(made || layer)) { setExportStatus(describe(result, filename)); return }
+    // Called closed only where the check has found it so.
+    const leaks = crossings?.leaks ?? 0, count = `${(indices.length / 3).toLocaleString()} triangles`
+    setExportStatus(`${describe(result, filename)} ${made
+      ? `Solid with a ${thickness.wall} mm wall${sideName ? ` on the ${sideName}` : ''}, ${count}${input ? '' : `, ${thickness.size} mm on its longest side`}.`
+      : `${crossings && !crossings.failed && !leaks ? 'Closed solid' : 'Solid'}, ${count}${thickness.flatBase ? `, the bottom ${baseCut.toFixed(1)} mm cut flat` : ''}.`}${
+      leaks ? ` It isn't closed along ${leaks.toLocaleString()} ${leaks === 1 ? 'edge' : 'edges'}, so a slicer may fill it wrongly.` : ''}`)
   }
   // Resolves true once the project is written or handed to the browser as a download.
   const saveProject = async () => {
@@ -776,11 +776,14 @@ export function App() {
     setSnapshots(current => current.slice(0, viewing + 1))
     setViewing(null)
   }
+  // What was said about the shape before no longer holds once it grows on or another snapshot is shown.
+  const clearMessages = () => { setNotice(''); setExportStatus('') }
   const scrub = async (index: number | null) => {
     // Leaving the live shape keeps it as the newest snapshot, so scrubbing back to the end loses nothing.
     let list = snapshots
     if (viewing === null && snapshots.at(-1)?.mark.step !== step) {
-      list = keepSnapshots([...snapshots, await disk.requestSnap()])
+      // Not thinned here, which would move the snapshot asked for to another index.
+      list = [...snapshots, await disk.requestSnap()]
       setSnapshots(list)
     }
     const target = index ?? list.length - 1
@@ -789,7 +792,7 @@ export function App() {
     const restored = createDiskSession(createGrowingDisk(input ?? undefined, mechanics.remeshLength, snap.snapshot), { source: input, mechanics })
     adopt(restored, true)
     setViewing(index)
-    setNotice('')
+    clearMessages()
   }
   const takeSnapshot = async () => {
     branchIfViewingPast()
@@ -798,12 +801,12 @@ export function App() {
   }
   const play = () => {
     branchIfViewingPast()
-    setNotice('')
+    clearMessages()
     setRunning(true)
   }
   const stepOnce = () => {
     branchIfViewingPast()
-    setNotice('')
+    clearMessages()
     setManualQueue(manualSteps)
   }
   const runPhases = () => {
@@ -811,7 +814,7 @@ export function App() {
     branchIfViewingPast()
     phaseRun.current = true
     setPhaseIndex(0)
-    setNotice('')
+    clearMessages()
     setRunning(true)
   }
 
@@ -955,6 +958,10 @@ export function App() {
     name: rimName(rims, rim.index), count: rimWaves(rim, disk.referencePositions, disk.positions),
   }))
   const detailLimit = disk.positions.length / 3 >= disk.growthBudget
+  const slowMesh = slowMeshNotice({
+    triangles: disk.indices.length / 3, splits: disk.splits, fromRemeshStudio: Boolean(input?.prepared),
+    stopRefining: detailLimit ? null : mechanics.unlimitedDetail ? 'No limit' : mechanics.detailScale > 1 ? 'Mesh detail limit' : null,
+  })
   // Advanced opens by itself when growth reaches the detail limit, so the control that raises it is in view.
   // Only the user closes it: raising the limit ends the limit, and that must not fold the section away mid-drag.
   const [advancedOpen, setAdvancedOpen] = useState(false)
@@ -1015,7 +1022,7 @@ export function App() {
         borders={borders} chosen={chosenEdges} hoverLoop={tool === 'edges' ? hoverLoop : null} onEdgeHover={onEdgeHover} onEdgePick={onEdgePick}
         print={overlay === 'print' ? { angle: printAngle, low: printResult?.low ?? -Infinity, bedTolerance: printResult?.bedTolerance ?? 0,
           twoSided: printTwoSided, marks: printResult?.marks ?? [] } : null}
-        smooth={Boolean(input?.brain)} />
+        smooth={Boolean(input?.brain)} onFail={() => { stopPlayback(); setView('smooth') }} />
     </div>
 
     <header className="brand glass">
@@ -1052,10 +1059,8 @@ export function App() {
         {nearlyClosed && input && rims.length > 0 && <div className="overlap-warning" role="status">
           <p>This {isObj(input.name) ? 'OBJ' : 'STL'} looks almost closed: its open {rims.length === 1 ? 'edge is' : 'edges are'} short, like a hairline gap, so it grows as an open surface from {rims.length === 1 ? 'that gap' : 'those gaps'}. If it should be closed, close the {rims.length === 1 ? 'gap' : 'gaps'} in your CAD tool and upload it again.</p>
         </div>}
-        {/* About dense uploads; a brain's triangles come from growth, which this advice can't reduce. */}
-        {!input?.brain && disk.indices.length / 3 > SLOW_TRIANGLES && <div className="overlap-warning" role="status">
-          <p>{(disk.indices.length / 3).toLocaleString()} triangles: each step can take seconds. The view stays responsive, but the shape changes slowly. For interactive growth, reduce below {SLOW_TRIANGLES.toLocaleString()} (Fusion: Mesh › Reduce).</p>
-        </div>}
+        {/* Not for the built-in brain, whose Fold size says how long it takes. */}
+        {!input?.brain && slowMesh && <div className="overlap-warning" role="status"><p>{slowMesh}</p></div>}
         {disk.initialOverlap && <div className="overlap-warning" role="alert">
           <p>The surface crosses itself in {disk.startingCrossings.toLocaleString()} {disk.startingCrossings === 1 ? 'place' : 'places'}, usually because several bodies were exported together.</p>
           <p>Combine the bodies in Fusion (Modify › Combine), or grow anyway: existing crossings are left alone and new ones are blocked.</p>

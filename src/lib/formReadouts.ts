@@ -10,7 +10,10 @@ export function rimWaves(rim: { vertices: number[] }, rest: ArrayLike<number>, p
     .map(v => ({ angle: Math.atan2(rest[v * 3 + 2] - cz, rest[v * 3] - cx), height: positions[v * 3 + 1] }))
     .sort((a, b) => a.angle - b.angle)
   const mean = ordered.reduce((sum, p) => sum + p.height, 0) / ordered.length
-  const range = Math.max(...ordered.map(p => p.height)) - Math.min(...ordered.map(p => p.height))
+  // Not Math.max(...heights): a browser takes only so many arguments, and a rim can have tens of thousands of points.
+  let low = Infinity, high = -Infinity
+  for (const { height } of ordered) { low = Math.min(low, height); high = Math.max(high, height) }
+  const range = high - low
   // Ignore ripples smaller than 1% of the rim's height range or of a unit model.
   const threshold = Math.max(0.01, range * 0.08)
   let crossings = 0, side = 0

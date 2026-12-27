@@ -432,6 +432,11 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
 
 /* Phones: one column, with a taller 3D view and display options hidden while brushing. */
 @media (max-width: 599px) {
+  /* The dock covers the middle of the view here, so the card about a failed view takes the place of the tools above it,
+     which do nothing without a view. */
+  .studio:has(.view-failed) :is(.viewport-bars, .view-caption) { visibility: hidden; }
+  .stage:has(.view-failed) { z-index: 2; pointer-events: none; }
+  .view-failed { inset: 10px 0 auto; pointer-events: auto; }
   .studio { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto max-content auto auto; grid-template-areas: "brand" "center" "sidebar" "inspector"; }
   .center { min-height: 76dvh; }
   .viewport-bars:has(.brush-bar) .view-bar { display: none; }

@@ -5,6 +5,20 @@ import { formSize } from './formReadouts'
 
 export type SnapshotMark = { step: number; strain: number; size: number }
 export type Snap = { mark: SnapshotMark; snapshot: DiskSnapshot }
+// The timeline keeps up to 80 snapshots, and up to 2 million vertices in all of them. Each holds the whole model, about
+// 150 bytes a vertex, so by count alone a disk grown with No limit could fill gigabytes, and the browser would end the
+// page. In all, 2 million come to about 300 MB: 80 snapshots of up to 25,000 vertices, or 8 of the largest.
+const MAX_SNAPSHOTS = 80, MAX_VERTICES = 2_000_000
+const tooMany = (snaps: Snap[]) => snaps.length > MAX_SNAPSHOTS
+  || snaps.length > 2 && snaps.reduce((sum, { snapshot }) => sum + snapshot.positions.length / 3, 0) > MAX_VERTICES
+// Keeps the first snapshot and the newest half, and drops every second one of the older half until they fit.
+export function keepSnapshots(snaps: Snap[]): Snap[] {
+  while (tooMany(snaps)) {
+    const half = snaps.length / 2
+    snaps = snaps.filter((_, i) => i >= half || i % 2 === 0)
+  }
+  return snaps
+}
 // Settings that can change while playback runs.
 export type PlayConfig = { stepsPerUpdate: number; relaxing: boolean; every: number; stopAt: StopAt; phases: Phase[] }
 

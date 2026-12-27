@@ -15,9 +15,23 @@ export function stlTriangleCount(buffer: ArrayBuffer) {
   return Math.round(buffer.byteLength / 250)
 }
 
-// Above this, preparing the surface can lock the browser; above the warning, each step takes seconds.
+// Above this, preparing the surface can lock the browser; above the warning, a step takes about a tenth of a second or more.
 export const MAX_TRIANGLES = 500_000
 export const SLOW_TRIANGLES = 30_000
+
+// What the page says about a mesh with more triangles than that, by where they came from: a file can be made lighter,
+// while a mesh that growth refined can only stop refining. An edge split adds at most two triangles. stopRefining names
+// the setting that would stop it, if it's still refining.
+export function slowMeshNotice({ triangles, splits, fromRemeshStudio, stopRefining }: {
+  triangles: number; splits: number; fromRemeshStudio: boolean; stopRefining: 'No limit' | 'Mesh detail limit' | null
+}): string | null {
+  if (triangles <= SLOW_TRIANGLES) return null
+  const count = triangles.toLocaleString(), light = SLOW_TRIANGLES.toLocaleString()
+  if (triangles - 2 * splits > SLOW_TRIANGLES) return `${count} triangles: steps take longer on a mesh this dense, so the shape changes slowly. The view stays responsive. To grow faster, ${
+    fromRemeshStudio ? `remesh it at a larger Triangle size, to under ${light}.` : `reduce the file to under ${light} (Fusion: Mesh › Reduce).`}`
+  return `${count} triangles: growth has refined the mesh this far, so steps take longer and the shape changes slowly. The view stays responsive.${
+    stopRefining ? ` To stop refining, ${stopRefining === 'No limit' ? 'turn off No limit' : 'lower Mesh detail limit'} under Simulation › Advanced.` : ''}`
+}
 
 export function prepareGeometry(source: BufferGeometry, fileName: string): HostModel & { sourceCenter: [number, number, number] } {
   const position = source.getAttribute('position')

@@ -156,6 +156,7 @@ export function createDiskSession(disk: GrowingDisk, options: {
     get positions() { return core ? core.positions : mirror!.positions },
     get indices() { return core ? core.indices : mirror!.indices },
     get uv() { return core ? core.uv : mirror!.uv },
+    get rest() { return core ? core.rest : mirror!.rest },
     get referencePositions() { return core ? core.referencePositions : mirror!.referencePositions },
     get field() { return core ? core.field : mirror!.field },
     get localGrowth() { return core ? core.localGrowth : mirror!.localGrowth },

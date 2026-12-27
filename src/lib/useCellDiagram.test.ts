@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CellDiagram, CellRequest } from '../physics/cellDiagram'
-import { bestDiagram, createCellFeed, type CellMesh, type CellWorker } from './useCellDiagram'
+import { bestDiagram, createCellFeed, keepDiagram, type CellMesh, type CellWorker, type Made, type Stage } from './useCellDiagram'
 
 // A stand-in for the cells worker: it keeps what it's sent, and answers when told to.
 class FakeWorker implements CellWorker {
@@ -12,7 +12,8 @@ class FakeWorker implements CellWorker {
   terminate() { this.terminated = true }
   answer(diagram: CellDiagram | null, id = this.sent.at(-1)!.id) { this.onmessage?.({ data: { id, diagram } } as Parameters<NonNullable<CellWorker['onmessage']>>[0]) }
 }
-const mesh = (vertices: number): CellMesh => ({ layout: new Float32Array(vertices * 2), indices: new Uint32Array(3), imported: false, fans: false })
+const model = Symbol()
+const mesh = (vertices: number): CellMesh => ({ model, vertices, rest: [], layout: new Float32Array(vertices * 2), indices: new Uint32Array(3), imported: false, fans: false })
 const diagram = (vertexCount: number) => ({ vertexCount }) as unknown as CellDiagram
 
 let worker: FakeWorker, spawned: number, delivered: number[]
@@ -51,6 +52,22 @@ describe('making cell diagrams while the disk grows', () => {
     expect(worker.sent).toHaveLength(2)
   })
 
+  it('cuts the rest short for a mesh that can’t wait, as when the timeline is scrubbed', () => {
+    const cells = feed()
+    cells.want(() => mesh(16000))
+    vi.advanceTimersByTime(120)
+    // Not while one is being made, though: the worker makes one at a time.
+    cells.want(() => mesh(9000), true)
+    expect(worker.sent).toHaveLength(1)
+    worker.answer(diagram(16000))
+    cells.want(() => mesh(8000), true)
+    expect(worker.sent.map(request => request.layout.length / 2)).toEqual([16000, 8000])
+    worker.answer(diagram(8000))
+    vi.runAllTimers()
+    expect(worker.sent).toHaveLength(2)
+    expect(delivered).toEqual([16000, 8000])
+  })
+
   it('stops with the view: no more diagrams, not even one already on its way', () => {
     const cells = feed()
     cells.want(() => mesh(100))
@@ -79,16 +96,71 @@ describe('making cell diagrams while the disk grows', () => {
   })
 })
 
+// Stages of one growth: every vertex has its own place on the starting shape, given here by its number and, from vertex
+// 1,000 on, by the course the growth took.
+const places = (vertices: number, course = 0) => Float64Array.from({ length: vertices * 3 }, (_, i) => i < 3000 ? i : i + course / 8)
+const stage = (vertices: number, { on = Symbol(), course = 0, imported = false } = {}): Stage => ({ model: on, imported, vertices, rest: places(vertices, course) })
+const made = (vertices: number, { fans = false, ...from }: { on?: symbol; course?: number; imported?: boolean; fans?: boolean } = {}): Made =>
+  ({ ...stage(vertices, from), fans, indices: new Uint32Array(), diagram: diagram(vertices) })
+
 describe('which diagram to show', () => {
-  const disk = { positions: new Float32Array(), indices: new Uint32Array(), uv: new Float32Array(), geometryRevision: 0 }
-  const made = (on: typeof disk, vertexCount: number, fans: boolean) => ({ disk: on, fans, indices: on.indices, diagram: diagram(vertexCount) })
   it('never shows another model’s, whose points would land anywhere', () => {
-    expect(bestDiagram(disk, false, null, made({ ...disk }, 500, true))).toBeNull()
+    expect(bestDiagram(stage(900), false, [null, { ...made(500), rest: places(500).map(place => place + 1) }])).toBeNull()
+    expect(bestDiagram(stage(900), false, [made(500, { imported: true })])).toBeNull()
   })
+
   it('shows the finest, unless only a coarser one has the lines inside the cells', () => {
-    const early = made(disk, 200, true), late = made(disk, 900, false)
-    expect(bestDiagram(disk, false, early, late)).toBe(late)
-    expect(bestDiagram(disk, true, early, late)).toBe(early)
-    expect(bestDiagram(disk, true, null, late)).toBe(late)
+    const early = made(200, { on: model, fans: true }), late = made(900, { on: model })
+    const now = stage(950, { on: model })
+    expect(bestDiagram(now, false, [early, late])).toBe(late)
+    expect(bestDiagram(now, true, [early, late])).toBe(early)
+    expect(bestDiagram(now, true, [null, late])).toBe(late)
+  })
+
+  it('keeps showing lines while the timeline is scrubbed, where each snapshot is a model of its own', () => {
+    // The lines used to go out at every snapshot of more than 1,000 vertices until its own were made.
+    const grown = [made(1200), made(2500), made(4000)]
+    expect(bestDiagram(stage(4300), false, grown)?.vertices).toBe(4000)
+    expect(bestDiagram(stage(2499), false, grown)?.vertices).toBe(1200)
+    expect(bestDiagram(stage(2500), false, grown)?.vertices).toBe(2500)
+    // One with more vertices than the mesh has can't be drawn on it.
+    expect(bestDiagram(stage(1199), false, grown)).toBeNull()
+    // After growth took another course from vertex 1,000 on, only what came before fits.
+    expect(bestDiagram(stage(4300, { course: 1 }), false, [made(800), ...grown])?.vertices).toBe(800)
+  })
+})
+
+describe('which diagrams to keep', () => {
+  const vertices = (kept: Made[]) => kept.map(one => one.vertices)
+  it('keeps those of this growth only, one for each mesh', () => {
+    let kept: Made[] = []
+    for (const one of [made(800), made(2000), made(3000)]) kept = keepDiagram(kept, one)
+    expect(vertices(kept)).toEqual([800, 2000, 3000])
+    // Scrubbed back and made again, now with the lines inside the cells.
+    kept = keepDiagram(kept, made(2000, { fans: true }))
+    expect(vertices(kept)).toEqual([800, 2000, 3000])
+    expect(kept[1].fans).toBe(true)
+    // Growth takes another course from there.
+    expect(vertices(keepDiagram(kept, made(2100, { course: 1 })))).toEqual([800, 2100])
+    expect(vertices(keepDiagram(kept, { ...made(2100), rest: places(2100).map(place => -place) }))).toEqual([2100])
+  })
+
+  it('stays within bounds however long growth runs, and never leaves a snapshot far from its lines', () => {
+    const on = Symbol(), sizes: number[] = []
+    let kept: Made[] = []
+    for (let n = 500; n < 36_000; n = Math.ceil(n * 1.01)) {
+      sizes.push(n)
+      kept = keepDiagram(kept, { ...made(0, { on }), vertices: n, diagram: diagram(n) })
+      expect(vertices(kept).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(300_000)
+      expect(kept.at(-1)!.vertices).toBe(n)
+    }
+    // Wherever the timeline goes, at most a fifth of the cells is missing while that snapshot's own are made.
+    for (const n of sizes) expect(bestDiagram({ ...stage(0, { on }), vertices: n }, false, kept)!.vertices).toBeGreaterThan(0.8 * n)
+  })
+
+  it('keeps the newest, even one bigger than the bounds or made after scrubbing back', () => {
+    const on = Symbol(), at = (n: number) => ({ ...made(0, { on }), vertices: n, diagram: diagram(n) })
+    expect(vertices(keepDiagram([at(200_000)], at(400_000)))).toEqual([400_000])
+    expect(vertices(keepDiagram([at(100_000), at(290_000)], at(105_000)))).toContain(105_000)
   })
 })

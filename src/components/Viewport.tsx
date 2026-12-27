@@ -3,6 +3,7 @@ import { Canvas, useFrame, type ThreeEvent } from '@react-three/fiber'
 import { type ComponentRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, Line, LineBasicMaterial, MOUSE, NeutralToneMapping, Quaternion, TOUCH, Vector3,
+  type WebGLRenderer,
 } from 'three'
 import type { BrushSettings, DiskView, Overlay } from '../lib/diskProject'
 import { symmetricPoints, verticalAxis } from '../lib/symmetry'
@@ -15,7 +16,7 @@ import { useCellDiagram } from '../lib/useCellDiagram'
 import { CellLines } from './CellLines'
 import { createCellShader } from './cellShader'
 import { createPrintShader, lowPointDot, type PrintView } from './printShader'
-import { ViewBoundary } from './ViewBoundary'
+import { ViewBoundary, ViewCard } from './ViewBoundary'
 
 type Disk = DiskSession
 
@@ -319,8 +320,19 @@ export function Viewport(props: SheetProps & {
   cameraKey: number
   // Changes each time the view should turn to look at the model from below.
   belowKey?: number
+  // Called if drawing the view fails.
+  onFail: () => void
 }) {
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null)
+  // The browser can take the graphics chip away from the view: after sleep, when a driver restarts, or when memory runs
+  // short. It usually gives it back at once, and three.js draws everything again, so this speaks up only after a second.
+  // Showing the view again starts a new canvas; the old one, off the page, reports its own loss as it is cleaned up.
+  const [lost, setLost] = useState(false), [canvasKey, setCanvasKey] = useState(0)
+  const watchContext = ({ gl }: { gl: WebGLRenderer }) => {
+    const canvas = gl.domElement
+    canvas.addEventListener('webglcontextlost', () => setTimeout(() => { if (canvas.isConnected && gl.getContext().isContextLost()) setLost(true) }, 1000))
+    canvas.addEventListener('webglcontextrestored', () => setLost(false))
+  }
   useEffect(() => { controls.current?.reset() }, [props.cameraKey])
   // From below and a little to the side, at the same distance, so the undersides that need support face the camera.
   useEffect(() => {
@@ -332,8 +344,8 @@ export function Viewport(props: SheetProps & {
   }, [props.belowKey])
   const editing = props.canEdit && props.tool !== 'orbit'
   return <div className="stage-canvas" style={{ cursor: editing ? 'crosshair' : 'grab' }}>
-    <ViewBoundary>
-      <Canvas camera={{ position: [0, 3.4, 3.4], fov: 48 }} gl={RENDERER} role="img"
+    <ViewBoundary onFail={props.onFail}>
+      <Canvas key={canvasKey} onCreated={watchContext} camera={{ position: [0, 3.4, 3.4], fov: 48 }} gl={RENDERER} role="img"
         aria-label="3D view of the growing surface. Drag to orbit, scroll to zoom. Use the controls to step, play, and inspect growth.">
         <ambientLight intensity={1} /><CameraLamp />
         <Sheet {...props} />
@@ -345,6 +357,7 @@ export function Viewport(props: SheetProps & {
           ? { LEFT: undefined, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.ROTATE }
           : { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN }} />
       </Canvas>
+      {lost && <ViewCard onRetry={() => { setLost(false); setCanvasKey(key => key + 1) }}>The graphics chip stopped drawing the 3D view. This can happen after sleep, or when memory runs low. Your model is safe, and the view usually comes back by itself. If it doesn't, show it again.</ViewCard>}
     </ViewBoundary>
   </div>
 }

@@ -197,7 +197,8 @@ it('keeps a Repel distance set in millimeters, from 0 up to many model units on 
   expect(deserializeDiskProject(save(0)).mechanics.repelDistance).toBe(0)
   expect(deserializeDiskProject(save(2)).mechanics.repelDistance).toBe(2)
   expect(() => deserializeDiskProject(save(-0.01))).toThrow('invalid design data')
-  expect(() => deserializeDiskProject(save(11))).toThrow('invalid design data')
+  // The slider ends at 10 units, and a variant could take it to 24 (lib/variants).
+  expect(() => deserializeDiskProject(save(25))).toThrow('invalid design data')
 })
 
 it('keeps the loops chosen with the Edges tool, and opens older projects with none', () => {

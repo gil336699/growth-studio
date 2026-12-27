@@ -108,19 +108,22 @@ export function createSimulationRunner(post: (message: FromRunner, transfer: Tra
   }
   const period = (current: Run) => current.steps === null ? 40 : 16
 
-  // One batch of steps, as the page used to run between redraws. Imported meshes stop a batch after 12 ms,
-  // so edits and Stop are never kept waiting behind more than one slow step.
+  // One batch of steps, as the page used to run between redraws. A batch starts no new step after 12 ms on an uploaded
+  // shape, or 36 ms on the disk, inside the 40 ms between updates. So a dense model shows every step it makes, and edits
+  // and Stop never wait behind more than one slow step. Until 0.20.0 the disk had no limit, and Step ran its 100 steps
+  // in one go: 15 s with nothing to see on a disk of 36,000 vertices. Where the run stops is checked after each step, so
+  // it's the same step however many fit in a batch.
   function runBatch() {
     const current = run, d = disk
     if (!current || !d || !config) return
     const { stepsPerUpdate, relaxing, every, stopAt, phases } = config
     const started = performance.now()
-    const deadline = started + 12
+    const deadline = started + (imported ? 12 : 36)
     let limit = current.steps === null ? stepsPerUpdate : current.remaining
     if (stopAt.kind === 'step') limit = Math.min(limit, Math.max(0, stopAt.value - d.clock))
     let attempts = 0
     let stop = ''
-    while (!stop && attempts < limit && (attempts === 0 || !imported || performance.now() < deadline)) {
+    while (!stop && attempts < limit && (attempts === 0 || performance.now() < deadline)) {
       const phase = current.phase
       const relax = phase ? phases[phase.index]?.mode === 'relax' : relaxing
       const before = d.clock
@@ -137,8 +140,8 @@ export function createSimulationRunner(post: (message: FromRunner, transfer: Tra
           post({ kind: 'phase', run: current.id, index: next }, [])
         }
       }
+      if (!relax) stop ||= stopReached(d, stopAt)
     }
-    if (!stop && !(current.phase && phases[current.phase.index]?.mode === 'relax') && !relaxing) stop = stopReached(d, stopAt)
     if (!stop && stopAt.kind === 'step' && d.clock >= stopAt.value) stop = `Stopped at step ${d.clock}.`
     dirty = true
     if (stop) return end(stop)
