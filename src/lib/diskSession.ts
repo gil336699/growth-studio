@@ -15,7 +15,8 @@ export type WorkerLike = {
 }
 export type PlayHandlers = {
   onSnapshot(snap: Snap): void
-  onPhase(index: number): void
+  // null once the phases are cleared and the run goes on without them.
+  onPhase(index: number | null): void
   // reason is the Stop at or phase message, or '' when the run finished or was stopped.
   onStopped(reason: string): void
 }

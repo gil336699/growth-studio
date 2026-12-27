@@ -6,12 +6,12 @@ import { analyzeMeshTopology } from './meshTopology'
 
 export class StlImportError extends Error {}
 
-// How often a word stands in a file's bytes.
-function countWord(buffer: ArrayBuffer, word: string) {
+// How often a word stands in a file's bytes, up to `most` times.
+function countWord(buffer: ArrayBuffer, word: string, most = Infinity) {
   const bytes = new Uint8Array(buffer), letters = [...word].map(letter => letter.charCodeAt(0)), last = letters.length - 1
   let count = 0
   // From each place its last letter could be, on by one letter past a match and by one byte otherwise.
-  for (let i = last; i < bytes.length; i++) {
+  for (let i = last; i < bytes.length && count < most; i++) {
     if (bytes[i] !== letters[last]) continue
     let k = last - 1
     while (k >= 0 && bytes[i - last + k] === letters[k]) k--
@@ -20,16 +20,18 @@ function countWord(buffer: ArrayBuffer, word: string) {
   return count
 }
 
-// What a file says it holds, told apart as three.js's loader does: binary if its size fits the count in its header, and
-// otherwise text if "solid" stands within its first few bytes.
+// What a file says it holds, and what is there. A binary STL counts its triangles in its header. A text one has "solid"
+// within its first few bytes, but so do the headers some programs write, so a file whose size fits its count, or one
+// that never names a facet or its end, isn't text.
 function stlContents(buffer: ArrayBuffer): { text: boolean; says: number; holds: number } {
-  const says = buffer.byteLength >= 84 ? new DataView(buffer).getUint32(80, true) : 0
-  const start = String.fromCharCode(...new Uint8Array(buffer, 0, Math.min(10, buffer.byteLength)))
-  if (84 + says * 50 !== buffer.byteLength && /^.{0,4}solid/s.test(start)) {
+  const size = buffer.byteLength, says = size >= 84 ? new DataView(buffer).getUint32(80, true) : 0
+  const start = String.fromCharCode(...new Uint8Array(buffer, 0, Math.min(10, size)))
+  if (84 + says * 50 !== size && /^.{0,4}solid/s.test(start) && (size < 84 || countWord(buffer, 'facet', 1) || countWord(buffer, 'endsolid', 1))) {
     const facets = countWord(buffer, 'endfacet')
     return { text: true, says: facets, holds: facets }
   }
-  return { text: false, says, holds: Math.max(0, Math.floor((buffer.byteLength - 84) / 50)) }
+  // A triangle's last 2 bytes of 50 are spare, so it's all there without them.
+  return { text: false, says, holds: Math.max(0, Math.floor((size - 82) / 50)) }
 }
 
 // The triangles in an STL, without reading them. A binary file with a stray byte or two still holds what it says.
@@ -43,8 +45,9 @@ const AGAIN = 'Export or download it again.'
 function stlProblem(buffer: ArrayBuffer) {
   if (!buffer.byteLength) return `The file is empty. ${AGAIN}`
   const { text, says, holds } = stlContents(buffer)
-  if (text) return !says ? `It has no triangles. ${AGAIN}` : countWord(buffer, 'endsolid') ? null : `It is cut short: the end of the file is missing. ${AGAIN}`
+  if (text) return !says ? `It has no triangles. ${AGAIN}` : countWord(buffer, 'endsolid', 1) ? null : `It is cut short: the end of the file is missing. ${AGAIN}`
   if (says && says <= holds) return null
+  if (!says && !holds && buffer.byteLength >= 84) return `It has no triangles. ${AGAIN}`
   // Another kind of file, such as a picture, has any number there.
   return says && holds && says < 100 * holds
     ? `It is cut short: only ${holds.toLocaleString()} of its ${says.toLocaleString()} triangles are there. ${AGAIN}`
@@ -111,11 +114,21 @@ export function prepareGeometry(source: BufferGeometry, fileName: string): HostM
   }
 }
 
+// The loader takes a file for binary only at the size its count gives, or without "solid" at its start. So a binary file
+// loses the bytes after its last triangle, and gets back a spare one or two missing at its end.
+function atItsSize(buffer: ArrayBuffer) {
+  const { text, says } = stlContents(buffer), size = 84 + says * 50
+  if (text || buffer.byteLength === size) return buffer
+  const whole = new Uint8Array(size)
+  whole.set(new Uint8Array(buffer, 0, Math.min(size, buffer.byteLength)))
+  return whole.buffer
+}
+
 export function parseStl(buffer: ArrayBuffer, fileName: string): HostModel & { sourceCenter: [number, number, number] } {
   const problem = stlProblem(buffer)
   if (problem) throw new StlImportError(problem)
   try {
-    return prepareGeometry(new STLLoader().parse(buffer), fileName)
+    return prepareGeometry(new STLLoader().parse(atItsSize(buffer)), fileName)
   } catch (error) {
     if (error instanceof StlImportError) throw error
     throw new StlImportError(`It couldn’t be read as an STL mesh. ${AGAIN}`)

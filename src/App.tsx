@@ -22,7 +22,7 @@ import {
 import { formSize, rimWaves } from './lib/formReadouts'
 import { exportBinaryStl, exportObj } from './lib/meshExport'
 import { presetPhases, PRESETS } from './lib/presets'
-import { RIM_FOLD_RANGE, scaleRimFolds } from './lib/rimFold'
+import { RIM_FOLD_RANGE, RIM_FOLD_STEP, rimFoldRange, scaleRimFolds, type RimFolds } from './lib/rimFold'
 import { rangeFill } from './lib/rangeFill'
 import { guardTouchSliders } from './lib/touchSliders'
 import { saveFile, saveMessage } from './lib/saveFile'
@@ -71,6 +71,13 @@ const SMOOTH_LEVELS: [SmoothLevel, string, string][] = [
 const percent = (value: number, digits = 0) => `${(value * 100).toFixed(digits)}%`
 // Controls that Space presses when they have keyboard focus.
 const PRESSABLE = 'button, a, summary, [role=tab], input[type=checkbox]'
+// The control a press lands on. A press on a label's words lands on the control they name.
+const pressedControl = (target: EventTarget | null) => {
+  const at = target instanceof Element ? target.closest(`${PRESSABLE}, select, label`) : null
+  return at instanceof HTMLLabelElement ? at.control : at
+}
+// Whether a menu is open. A browser that can't tell shows the open menu in a window of its own, which gets the keys.
+const isOpen = (menu: HTMLSelectElement) => { try { return menu.matches(':open') } catch { return false } }
 // Whether keys pressed there are typing or choosing: in a text or number box, or a menu. A slider or a switch keeps its
 // own keys, the arrows and Space, and leaves the shortcuts alone.
 const takesKeys = (target: Element | null) => {
@@ -109,6 +116,8 @@ function Slider({ label, value, display, min, max, step, title, onChange, disabl
   </label>
 }
 
+const SOLID_ASIDE = 'The mesh without its print solid. Choose Surface to see the solid again.'
+const STOP_FIRST = 'Stop growth first.'
 const QUICK_START_KEY = 'growth-studio:quick-start-dismissed'
 const quickStartDismissed = () => { try { return localStorage.getItem(QUICK_START_KEY) === '1' } catch { return false } }
 
@@ -171,7 +180,10 @@ export function App() {
   const [every, setEvery] = useState(50)
   const [edits, setEdits] = useState(0)
   const [savedPoint, setSavedPoint] = useState({ step: 0, edits: 0 })
-  const [notice, setNotice] = useState('')
+  // What was last said beside the playback buttons, and whether what to do next goes after it. That is worked out as it's
+  // shown, since it changes while the text stands: once Grow anyway is chosen, say.
+  const [said, setSaid] = useState<{ text: string; next: 'play' | 'phases' | null }>({ text: '', next: null })
+  const setNotice = (text: string, next: 'play' | 'phases' | null = null) => setSaid({ text, next })
   const [showHelp, setShowHelp] = useState(false)
   const [showQuickStart, setShowQuickStart] = useState(() => !quickStartDismissed())
   const closeQuickStart = () => {
@@ -207,9 +219,11 @@ export function App() {
   const stopping = disk.busy && !running && !manualQueue
   const active = running || manualQueue > 0 || disk.busy
   const canSimulate = !loading && !disk.initialOverlap && disk.canGrow
-  // What to do next, for a notice. Play is off while a surface that crosses itself waits for Grow anyway.
-  const nextStep = (session: DiskSession, orPhases = false) => session.initialOverlap ? 'Choose Grow anyway first: it crosses itself.'
-    : `Press Play growth${orPhases ? ' or Run phases' : ''}.`
+  // Play is off while a surface that crosses itself waits for Grow anyway, and where nothing would grow.
+  const nextStep = disk.initialOverlap ? 'Choose Grow anyway first: it crosses itself.'
+    : disk.canGrow ? `Press Play growth${said.next === 'phases' ? ' or Run phases' : ''}.`
+      : rims.length ? 'Turn on a layer or paint, so it grows.' : 'This shape has no open rims: paint growth or add a layer.'
+  const notice = said.next ? `${said.text} ${nextStep}` : said.text
   // The shape's size in solver units, which Fold size's lengths scale to, and the fold size the split length now matches.
   const shapeRadius = useMemo(() => sourceRadius(input), [input])
   const foldNow = foldSizeOf(mechanics.remeshLength, shapeRadius)
@@ -402,19 +416,17 @@ export function App() {
     if (next === 'print' && overlay !== 'print') beforePrint.current = overlay
     setOverlay(next)
   }
+  const showSolidAgain = () => { setSolidAside(false); if (said.text === SOLID_ASIDE) setNotice('') }
   const chooseView = (next: DiskView) => {
     setView(next)
     if (next === 'cells' || next === 'fans') sheetLines.current = next
     // Also while the solid is still being made, or gone for as long as the model grows: it would cover the lines later.
     if (next !== 'smooth' && (solidOn || closedOn) && solidWanted) {
       setSolidAside(true)
-      setNotice('The mesh without its print solid. Choose Surface to see the solid again.')
-    } else if (next === 'smooth' && solidAside) {
-      setSolidAside(false)
-      setNotice('')
-    }
+      setNotice(SOLID_ASIDE)
+    } else if (next === 'smooth' && solidAside) showSolidAgain()
   }
-  const switchSolid = (show: boolean) => { setThickness(current => ({ ...current, show })); setSolidAside(false) }
+  const switchSolid = (show: boolean) => { setThickness(current => ({ ...current, show })); showSolidAgain() }
 
   const applyLayers = useCallback((next: GrowthLayer[], target = disk) => {
     target.setLayers(next)
@@ -559,7 +571,7 @@ export function App() {
     setProjectError('')
     setProjectStatus('')
     setSavedPoint({ step: 0, edits })
-    return `${settings.holdStill > 0 ? ` ${HELD}` : ''}${source.prepared ? ' Fold size sets its split length.' : ''} ${nextStep(fresh)}`
+    return `${settings.holdStill > 0 ? ` ${HELD}` : ''}${source.prepared ? ' Fold size sets its split length.' : ''}`
   }
   // An uploaded STL or OBJ, or a mesh sent from Remesh Studio (given as a binary STL), all through the same checks. A
   // mesh Remesh Studio prepared, sent or as its OBJ, carries its split length: an open surface is prepared at it (as
@@ -581,8 +593,8 @@ export function App() {
     const count = `${(source.indices.length / 3).toLocaleString()} triangles`
     if (closed) {
       // Short, so its end isn't cut off beside the playback buttons; the card has the name and the triangles.
-      const next = startClosed(source, foldChoice)
-      setNotice(`Opened ${sent ? `${label}: a closed shape` : 'a closed shape'}, set up for Brain folds.${next}`)
+      const more = startClosed(source, foldChoice)
+      setNotice(`Opened ${sent ? `${label}: a closed shape` : 'a closed shape'}, set up for Brain folds.${more}`, 'play')
     } else if (split) {
       const wanted = split / source.scale, length = Math.min(0.25, Math.max(0.05, wanted))
       startOpen(source, { remeshLength: length })
@@ -710,8 +722,7 @@ export function App() {
     const moved = !active && stopAt.kind === 'step' && step >= stopAt.value
     if (moved) setStopAt({ kind: 'step', value: step + BRAIN_CONTINUE })
     // Short enough for one line beside the playback buttons, or two balanced lines; the numbers stay with their words.
-    if (!active) setNotice(!grown ? `${label} folds as it grows. ${nextStep(disk)}`
-      : moved ? `${label} folds from step\u00a0${step}. Stop at is now\u00a0${step + BRAIN_CONTINUE}.` : `${label} folds from step\u00a0${step}. ${nextStep(disk)}`)
+    if (!active) setNotice(!grown ? `${label} folds as it grows.` : `${label} folds from step\u00a0${step}.${moved ? ` Stop at is now\u00a0${step + BRAIN_CONTINUE}.` : ''}`, moved ? null : 'play')
     touch()
   }
 
@@ -908,10 +919,12 @@ export function App() {
 
   // Rim fold size sets every rim's growth width and the bend together (lib/rimFold).
   const rimWidths = layers.flatMap(layer => layer.kind === 'rim' ? [layer.width] : [])
-  const lastRimFold = useRef<ReturnType<typeof scaleRimFolds> | null>(null)
+  const [lastRimFold, setLastRimFold] = useState<RimFolds | null>(null)
+  const rimFold = { widths: rimWidths, bending: mechanics.bending }
+  const rimFolds = rimWidths.length ? rimFoldRange(rimFold, lastRimFold) : RIM_FOLD_RANGE
   const setRimFold = (width: number) => {
-    const next = scaleRimFolds({ widths: rimWidths, bending: mechanics.bending }, width, lastRimFold.current)
-    lastRimFold.current = next
+    const next = scaleRimFolds(rimFold, width, lastRimFold)
+    setLastRimFold(next)
     let rim = 0
     applyLayers(layers.map(layer => layer.kind === 'rim' ? { ...layer, width: next.made.widths[rim++] } : layer))
     change('bending', next.made.bending)
@@ -935,7 +948,7 @@ export function App() {
     setSelectedLayerId(built.layers[0]?.id ?? null)
     setPhases(presetPhases(built.phases, phases))
     setStopAt(built.stopAt)
-    setNotice(`Applied ${preset.name}.${held ? ` ${HELD}` : ''} ${nextStep(disk, Boolean(built.phases))}`)
+    setNotice(`Applied ${preset.name}.${held ? ` ${HELD}` : ''}`, built.phases ? 'phases' : 'play')
   }
   const useVariant = (snapshot: DiskSnapshot, variantMechanics: Mechanics, variantLayers: GrowthLayer[]) => {
     stopPlayback()
@@ -957,7 +970,7 @@ export function App() {
   // such as with Tab, presses that control. :focus-visible can't tell them apart, since a key press turns it on.
   const pointerFocus = useRef<Element | null>(null)
   useEffect(() => {
-    const down = (event: PointerEvent) => { pointerFocus.current = event.target instanceof Element ? event.target.closest(PRESSABLE) : null }
+    const down = (event: PointerEvent) => { pointerFocus.current = pressedControl(event.target) }
     const focus = (event: FocusEvent) => { if (event.target !== pointerFocus.current) pointerFocus.current = null }
     window.addEventListener('pointerdown', down, true)
     window.addEventListener('focusin', focus, true)
@@ -974,11 +987,14 @@ export function App() {
       else if (mod && event.key.toLowerCase() === 's') event.preventDefault()
       return
     }
-    if (takesKeys(target) && event.key !== 'Escape') return
+    // A menu that was clicked keeps focus once it has closed, and would take letters for its own choices.
+    const usedMenu = target instanceof HTMLSelectElement && target === pointerFocus.current && !isOpen(target)
+    if (takesKeys(target) && !usedMenu && event.key !== 'Escape') return
     if (mod && event.key.toLowerCase() === 's') { event.preventDefault(); if (!active) void saveProject(); return }
     if (mod && event.key.toLowerCase() === 'z') { event.preventDefault(); if (disk.canUndoBrush) undoStroke(); return }
     if (mod || event.altKey) return
     const key = event.key
+    if (usedMenu && key.length === 1) event.preventDefault()
     // Space presses a button reached with the keyboard, as it does everywhere. A button that was clicked keeps focus,
     // and there Space still plays or stops.
     const pressable = target?.closest(PRESSABLE)
@@ -1059,7 +1075,7 @@ export function App() {
       data-tip={stopping ? 'Stopping after the current step.' : active ? 'Stop growing.' : blockedReason || (relaxing ? 'Let the shape settle without adding growth, until you stop it.' : 'Grow continuously until you stop it, or until Stop at is reached.')}
       onClick={() => active ? stopPlayback() : play()}><Icon name={active ? 'stop' : 'play'} />{active ? 'Stop' : relaxing ? 'Play relaxation' : 'Play growth'}</button>
     <button disabled={active || !canSimulate} data-key="."
-      data-tip={active ? 'Stop growth first.' : blockedReason || `Run ${manualSteps} steps, then pause. Manual step size, under Simulation › Advanced, sets how many.`} onClick={stepOnce}><Icon name="step" /><span className="compact-label">Step {manualSteps}</span></button>
+      data-tip={active ? STOP_FIRST : blockedReason || `Run ${manualSteps} steps, then pause. Manual step size, under Simulation › Advanced, sets how many.`} onClick={stepOnce}><Icon name="step" /><span className="compact-label">Step {manualSteps}</span></button>
     <button disabled={loading} data-tip={input?.brain?.builtin ? 'Go back to the smooth brain at this fold size, and clear the timeline and your paint. Layers and settings stay.'
       : 'Go back to the starting surface and clear the timeline and paint. Your layers and settings stay, and a flat bottom that doesn\'t grow with Brain folds is held again.'}
       onClick={() => guard('Reset to the starting surface?', 'Reset', () => void reset())}><Icon name="reset" /><span className="compact-label">Reset</span></button>
@@ -1077,7 +1093,7 @@ export function App() {
         borders={borders} chosen={chosenEdges} hoverLoop={tool === 'edges' ? hoverLoop : null} onEdgeHover={onEdgeHover} onEdgePick={onEdgePick}
         print={overlay === 'print' ? { angle: printAngle, low: printResult?.low ?? -Infinity, bedTolerance: printResult?.bedTolerance ?? 0,
           twoSided: printTwoSided, marks: printResult?.marks ?? [] } : null}
-        smooth={Boolean(input?.brain)} onFail={() => { stopPlayback(); setView('smooth') }} />
+        smooth={Boolean(input?.brain)} onFail={() => { stopPlayback(); setView('smooth'); showSolidAgain() }} />
     </div>
 
     <header className="brand glass">
@@ -1137,8 +1153,8 @@ export function App() {
       <TabPanel idBase="design" id="simulation" value={leftTab}>
         <section><h2>Growth</h2>
           <div className="button-row" role="group" aria-label="Simulation mode">
-            <button type="button" aria-pressed={!relaxing} disabled={Boolean(manualQueue)} data-tip="Add growth every step." onClick={() => setRelaxing(false)}>Grow</button>
-            <button type="button" aria-pressed={relaxing} disabled={Boolean(manualQueue)} data-tip="Let the shape settle and smooth out without adding growth." onClick={() => setRelaxing(true)}>Relax only</button>
+            <button type="button" aria-pressed={!relaxing} disabled={Boolean(manualQueue)} data-tip={manualQueue ? STOP_FIRST : 'Add growth every step.'} onClick={() => setRelaxing(false)}>Grow</button>
+            <button type="button" aria-pressed={relaxing} disabled={Boolean(manualQueue)} data-tip={manualQueue ? STOP_FIRST : 'Let the shape settle and smooth out without adding growth.'} onClick={() => setRelaxing(true)}>Relax only</button>
           </div>
           <Slider label="Growth rate" value={mechanics.growthRate} display={`${(mechanics.growthRate * 100).toFixed(2)}% ${mechanics.compoundGrowth ? 'of size ' : ''}/ step`}
             min={0} max={0.008} step={0.0005} title="How much the growth field expands each step. Higher grows faster; lower folds more evenly. Zero pauses growth." onChange={value => change('growthRate', value)} />
@@ -1212,7 +1228,7 @@ export function App() {
             <span>No limit <input type="checkbox" checked={mechanics.unlimitedDetail > 0}
               onChange={event => change('unlimitedDetail', event.currentTarget.checked ? 1 : 0)} /></span></label>
           <Slider label="Playback speed" value={stepsPerUpdate} display={`${stepsPerUpdate} ${stepsPerUpdate === 1 ? 'step' : 'steps'} per update`}
-            min={1} max={input ? 3 : 5} step={1} title="Steps calculated between shape updates. Higher grows faster, in bigger jumps." disabled={Boolean(manualQueue)}
+            min={1} max={input ? 3 : 5} step={1} title={manualQueue ? STOP_FIRST : 'Steps calculated between shape updates. Higher grows faster, in bigger jumps.'} disabled={Boolean(manualQueue)}
             onChange={value => (input ? setImportSpeed : setSpeed)(value)} />
           <Slider label="Manual step size" value={manualSteps} display={String(manualSteps)} min={10} max={input ? 30 : 100} step={10}
             title="How many steps the Step button runs." onChange={value => (input ? setImportBatch : setBatch)(value)} />
@@ -1283,8 +1299,8 @@ export function App() {
             {!foldNow && <p className="hint">Remesh edge length is set under Simulation › Advanced. Choose a size to use Fold size again.</p>}
           </div>}
           {rimWidths.length > 0 && <>
-            <Slider label="Rim fold size" value={Math.min(RIM_FOLD_RANGE[1], Math.max(RIM_FOLD_RANGE[0], rimWidths[0]))}
-              display={rimWidths[0] < 0.15 ? 'Fine' : rimWidths[0] < 0.25 ? 'Medium' : 'Broad'} min={RIM_FOLD_RANGE[0]} max={RIM_FOLD_RANGE[1]} step={0.01}
+            <Slider label="Rim fold size" value={Math.min(rimFolds[1], Math.max(rimFolds[0], rimWidths[0]))}
+              display={rimWidths[0] < 0.15 ? 'Fine' : rimWidths[0] < 0.25 ? 'Medium' : 'Broad'} min={rimFolds[0]} max={rimFolds[1]} step={RIM_FOLD_STEP}
               title={`How big a rim's folds grow: scales ${rimWidths.length > 1 ? "every rim's growth width" : "the rim's growth width"} and the bend stiffness together. Finer folds need a narrow field and a soft sheet.`} onChange={setRimFold} />
             <p className="hint">Rim {rimWidths.length > 1 ? 'widths' : 'width'} {rimWidths.map(width => percent(width)).join(', ')} · bend {percent(mechanics.bending, 1)}. Smaller folds also need a small Remesh edge length.</p>
           </>}
@@ -1347,7 +1363,7 @@ export function App() {
           </>}
           <label data-tip={canThicken ? 'Give the sheet a wall and close its open rims, so Export writes a solid ready for slicing.'
             : 'A closed shape is a solid already. Turn this on to smooth it and cut a flat base, so Export writes a solid ready for slicing.'}><span>{canThicken ? 'Add thickness' : 'Print solid'} <input type="checkbox" checked={thickness.on}
-            onChange={event => { changeThickness({ on: event.currentTarget.checked }); setSolidAside(false) }} /></span></label>
+            onChange={event => { changeThickness({ on: event.currentTarget.checked }); showSolidAgain() }} /></span></label>
           {(solidOn || closedOn) && <>
             <div className="group-field"><span id="smooth-label">Smooth surface</span>
               <div className="button-row three" role="group" aria-labelledby="smooth-label">

@@ -23,6 +23,9 @@ export type PrintCheckOptions = {
   twoSided?: boolean
   // Millimeters per model unit, for the bed tolerance, the low points and the bed area.
   mm?: number
+  // The area of a flat base, in model units: bodies that overlap each have their own cap there, one over the other, and
+  // this counts each place once.
+  capArea?: number
 }
 
 export type PrintCheck = {
@@ -68,7 +71,7 @@ export function printCheck(positions: ArrayLike<number>, indices: ArrayLike<numb
     else if (down > margin) marginal += area
   }
   return {
-    needs: total ? needs / total : 0, marginal: total ? marginal / total : 0, bed,
+    needs: total ? needs / total : 0, marginal: total ? marginal / total : 0, bed: options.capArea ? options.capArea * mm * mm : bed,
     lowPoints: lowPoints(P, indices, low, mm, facing), low, bedTolerance: onBed,
   }
 }

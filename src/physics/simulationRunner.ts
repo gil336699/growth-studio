@@ -41,7 +41,7 @@ export type FromRunner =
   | { kind: 'snapshot'; snap: Snap }
   // Sent as soon as a phase starts. Frames can be skipped while the page is busy, and a short phase could
   // otherwise start and end between two of them.
-  | { kind: 'phase'; run: number; index: number }
+  | { kind: 'phase'; run: number; index: number | null }
   | { kind: 'snap'; id: number; snap: Snap }
   | { kind: 'error'; message: string }
 
@@ -117,6 +117,11 @@ export function createSimulationRunner(post: (message: FromRunner, transfer: Tra
     const current = run, d = disk
     if (!current || !d || !config) return
     const { stepsPerUpdate, relaxing, every, stopAt, phases } = config
+    // A preset can clear the phases while they run. What is left is an ordinary run, up to where it stops.
+    if (current.phase && !phases.length) {
+      current.phase = null
+      post({ kind: 'phase', run: current.id, index: null }, [])
+    }
     const started = performance.now()
     const deadline = started + (imported ? 12 : 36)
     let limit = current.steps === null ? stepsPerUpdate : current.remaining

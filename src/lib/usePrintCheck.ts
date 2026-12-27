@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { printCheck, type PrintCheck } from './printCheck'
 import { printScale } from './thicken'
 
-type Surface = { positions: ArrayLike<number>; indices: ArrayLike<number> }
+type Surface = { positions: ArrayLike<number>; indices: ArrayLike<number>; capArea?: number }
 // marks: the low points' positions when they were counted, so a remesh can't move them onto other vertices.
 export type PrintResult = PrintCheck & { marks: [number, number, number][] }
 type Counted = { key: string; surface: Surface; result: PrintResult }
@@ -25,7 +25,7 @@ export function usePrintCheck(enabled: boolean, surface: Surface | null, revisio
       last.current = performance.now()
       const P = surface.positions
       const mm = scale ?? printScale(P, null, size)
-      const check = printCheck(P, surface.indices, angle, { twoSided, mm })
+      const check = printCheck(P, surface.indices, angle, { twoSided, mm, capArea: surface.capArea })
       const marks = check.lowPoints.map(v => [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]] as [number, number, number])
       setCounted({ key, surface, result: { ...check, marks } })
     }, wait)

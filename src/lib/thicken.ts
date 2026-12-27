@@ -265,6 +265,25 @@ export function solidCrossings(positions: Float32Array, indices: Uint32Array, li
   return { pairs: Math.min(pairs, limit), capped: pairs > limit, vertices: [...vertices] }
 }
 
+// Whether two pieces of a mesh meet anywhere, touching included, for pieces given as their faces' corners. Each piece's
+// tree is made when it is first asked about, and kept.
+export function piecesMeet(positions: ArrayLike<number>, pieces: Uint32Array[]) {
+  const points = new BufferAttribute(Float32Array.from(positions), 3), trees = new Map<number, MeshBVH>()
+  const treeOf = (piece: number) => {
+    let tree = trees.get(piece)
+    if (!tree) {
+      const geometry = new BufferGeometry()
+      geometry.setAttribute('position', points)
+      geometry.setIndex(new BufferAttribute(pieces[piece].slice(), 1))
+      trees.set(piece, tree = new MeshBVH(geometry, { maxLeafTris: 4 }))
+    }
+    return tree
+  }
+  return (first: number, second: number) => treeOf(first).bvhcast(treeOf(second), new Matrix4(), {
+    intersectsTriangles: (a, b) => a.getArea() >= 1e-14 && b.getArea() >= 1e-14 && a.intersectsTriangle(b),
+  })
+}
+
 // The faces near `zone` (face numbers) that pass through one of its faces, as [zone face, other face, length of the line
 // where they cross]. Faces that share a corner touch by construction and aren't counted, nor are pairs that skip turns
 // down. Only faces whose boxes reach the zone's box are looked at, so a small zone on a large mesh is quick. For rounds

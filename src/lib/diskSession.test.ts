@@ -30,8 +30,8 @@ const CONFIG: PlayConfig = { stepsPerUpdate: 5, relaxing: false, every: 20, stop
 
 // Plays until the worker reports the run finished, and collects what it reported on the way.
 function playToEnd(session: ReturnType<typeof createDiskSession>, steps: number | null, config: PlayConfig, phased = false) {
-  const snaps: Snap[] = [], phases: number[] = []
-  return new Promise<{ reason: string; snaps: Snap[]; phases: number[] }>(resolve => {
+  const snaps: Snap[] = [], phases: (number | null)[] = []
+  return new Promise<{ reason: string; snaps: Snap[]; phases: (number | null)[] }>(resolve => {
     const handlers: PlayHandlers = {
       onSnapshot: snap => snaps.push(snap),
       onPhase: index => phases.push(index),
@@ -110,6 +110,19 @@ it('stops at the Stop at step and when the phases finish', async () => {
   expect(phased.reason).toBe('Phases finished.')
   expect(phased.phases).toContain(1)
   expect(session.clock).toBe(46)
+  session.release()
+}, 30000)
+
+it('grows on to Stop at when a preset clears the phases while they run', async () => {
+  const session = createDiskSession(createGrowingDisk(), { source: null, createWorker: inProcessWorker })
+  const run = playToEnd(session, null, { ...CONFIG, phases: [{ mode: 'relax', steps: 20 }, { mode: 'grow', steps: 10 }] }, true)
+  session.configure({ ...CONFIG, stopAt: { kind: 'step', value: 45 } })
+  const ended = await run
+  expect(ended.reason).toBe('Stopped at step 45.')
+  // The page hears that no phase runs any more.
+  expect(ended.phases).toEqual([null])
+  expect(session.clock).toBe(45)
+  expect(session.strain).toBeGreaterThan(0)
   session.release()
 }, 30000)
 

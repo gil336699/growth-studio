@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readGrowthStl } from '../physics/growthStl'
 import { edgeProblems, edgeUse, orientClosed, signedVolume, splitTouching } from './meshCheck'
-import { ballTriangles, stl } from './testStl'
+import { ballTriangles, latheTriangles, stl } from './testStl'
 
 // A box with outward-facing triangles, Y up, shifted by dx.
 function box(dx = 0) {
@@ -56,6 +56,68 @@ describe('orientClosed', () => {
       expect(outside).toBeGreaterThan(0)
       expect(hollow).toBeLessThan(0)
       expect(-hollow).toBeCloseTo(outside / 8, 2)
+    }
+  })
+
+  // Several bodies in one mesh, each given its own points, and each body's volume once orientClosed has turned them.
+  type Body = { positions: number[]; indices: number[] }
+  const volumes = (bodies: Body[], over: boolean[]) => {
+    const positions: number[] = [], indices: number[] = [], ends: number[] = []
+    bodies.forEach((body, i) => {
+      const all = [...Array(body.indices.length / 3).keys()], first = positions.length / 3
+      indices.push(...(over[i] ? turnOver(body.indices, all) : body.indices).map(v => v + first))
+      positions.push(...body.positions)
+      ends.push(indices.length)
+    })
+    const fixed = orientClosed(positions, indices)!
+    return ends.map((end, i) => signedVolume(positions, fixed.subarray(ends[i - 1] ?? 0, end)))
+  }
+  const placed = ({ positions, indices }: Body, scale: number[], move: number[]) => ({ positions: positions.map((x, i) => x * scale[i % 3] + move[i % 3]), indices })
+  const ball = (radius: number): Body => {
+    const { positions, indices } = readGrowthStl(stl(ballTriangles(2)), 'ball.stl')
+    return { positions: Array.from(positions, x => x * radius), indices: Array.from(indices) }
+  }
+  const both = (check: (over: boolean[]) => void) => { for (const over of [[false, false], [true, false], [false, true], [true, true]]) check(over) }
+
+  it('keeps two bodies that overlap facing outward, wherever the largest face of one lies', () => {
+    // Half of each box is in the other, and so is the point just behind each one's largest face.
+    const boxes = [box(), placed(box(), [1, 1, 1], [0.4, 0.05, 0.1])]
+    both(over => { for (const volume of volumes(boxes, over)) expect(volume).toBeCloseTo(1, 6) })
+    // This box is within the ball's own box, and the middles of its faces are in the ball, but its corners stick out.
+    const block = placed(box(), [1.6, 1.6, 1.6], [-0.8, -0.8, -0.8])
+    both(over => {
+      const [round, square] = volumes([ball(1), block], over)
+      expect(round).toBeGreaterThan(3)
+      expect(square).toBeCloseTo(1.6 ** 3, 6)
+    })
+  })
+
+  it('keeps a body that lies in another against its side facing outward: a hollow is closed on every side', () => {
+    const inner = placed(box(), [0.5, 0.5, 0.5], [0, 0.25, 0.25])
+    both(over => {
+      const [outer, flush] = volumes([box(), inner], over)
+      expect(outer).toBeCloseTo(1, 6)
+      expect(flush).toBeCloseTo(0.125, 6)
+    })
+  })
+
+  it('keeps a body in the hole of a ring facing outward: the ring is all around it, but it is not in the ring', () => {
+    const ring = readGrowthStl(stl(latheTriangles([[10, 0], [20, 0], [20, 10], [10, 10], [10, 0]])), 'ring.stl')
+    const bodies = [{ positions: Array.from(ring.positions), indices: Array.from(ring.indices) }, placed(ball(1), [0.05, 0.05, 0.05], [0, 0, 0])]
+    both(over => { for (const volume of volumes(bodies, over)) expect(volume).toBeGreaterThan(0) })
+  })
+
+  it('turns a body loose in a hollow outward again, and hollows that overlap each other inward', () => {
+    for (const over of [[false, false, false], [true, false, true], [false, true, false]]) {
+      const [outer, hollow, core] = volumes([ball(1), ball(0.6), ball(0.3)], over)
+      expect(outer).toBeGreaterThan(3)
+      expect(hollow).toBeCloseTo(-outer * 0.6 ** 3, 4)
+      expect(core).toBeCloseTo(outer * 0.3 ** 3, 4)
+      const rooms = [placed(ball(0.3), [1, 1, 1], [-0.1, 0, 0]), placed(ball(0.3), [1, 1, 1], [0.1, 0.02, 0.03])]
+      const [around, left, right] = volumes([ball(1), ...rooms], over)
+      expect(around).toBeCloseTo(outer, 6)
+      expect(left).toBeCloseTo(-outer * 0.3 ** 3, 4)
+      expect(right).toBeCloseTo(-outer * 0.3 ** 3, 4)
     }
   })
 

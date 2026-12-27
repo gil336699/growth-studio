@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { cutFlat } from './cutFlat'
 import { lowPoints, printCheck } from './printCheck'
 
 type Mesh = { positions: number[]; indices: number[] }
@@ -86,6 +87,13 @@ describe('print check', () => {
     const check = printCheck(cube.positions, cube.indices, 45, { mm: 10 })
     expect(check.bed).toBeCloseTo(100, 6)
     expect(check.bedTolerance).toBeCloseTo(0.02, 9)
+  })
+
+  it('counts each place on a flat base once where bodies overlap, though each has its own cap there', () => {
+    const boxes = join(box(0, 0, 0, 10, 10, 10), box(5, 0, 0, 15, 10, 10))
+    const cut = cutFlat(Float32Array.from(boxes.positions), Uint32Array.from(boxes.indices), 2)
+    expect(printCheck(cut.positions, cut.indices, 45, { mm: 2 }).bed).toBeCloseTo(4 * 200, 3)
+    expect(printCheck(cut.positions, cut.indices, 45, { mm: 2, capArea: cut.capArea }).bed).toBeCloseTo(4 * 150, 3)
   })
 
   it('puts only the first layer, 0.2 mm, on the bed: a face 0.3 mm up prints over air and needs support', () => {

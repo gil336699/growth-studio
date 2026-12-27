@@ -1,25 +1,27 @@
 # Growth Studio Changelog
 
-## 0.21.0 2026-12-26
+## 0.21.0 2026-12-27
 
-Fixes from three reviews of 0.20.1, by a user, a developer and a UI/UX tester, and from a check of what the app's texts claim.
+Fixes from three reviews of 0.20.1, by a user, a developer and a UI/UX tester, from a check of what the app's texts claim, and from a review of the fixes themselves.
 
 - **On phones the 3D view keeps 60% of the screen.** Only the tools stand over it. The timeline, and the settings of the brush and of Print check, now come below it. Before, they stood over it too, and on a small phone (360 × 640) Print check left a strip of 10 px of the model. **Undo** stands with the brush's settings; before, it was cut off at the screen's edge. Swiping the page over a slider no longer changes that setting.
 - **Frame shows the whole model.** Frame (F) moves back until a grown model fits between the panels. Before, it only went back to the first view, and a disk grown to 2.4 times its size ran under the panels and past the bottom of the window. A model or project you open is framed too; before, the camera stayed where the last model had left it, so a new one could open half out of view.
-- **Flat base closes shapes that cross themselves.** Where bodies touch or overlap, or folds cross, the cut along the bottom could stay open, so a slicer might fill it wrongly: on a keychain tag, along up to 839 edges. Some shapes stopped with an error. Now each body that stands on the bed gets its own cap. Shapes whose cut closed before are cut exactly as before.
-- **Each preset stops where it should.** Bloom after Collar kept Collar's stop, so it ended at step 401 of its 700. Now every preset brings its own stop, and clears the phases another preset had set. Phases you made yourself stay.
+- **Flat base closes shapes that cross themselves.** Where bodies touch or overlap, or folds cross, the cut along the bottom could stay open, so a slicer might fill it wrongly: on a keychain tag, along up to 839 edges. Some shapes stopped with an error. Now each body that stands on the bed gets its own cap. Shapes whose cut closed before are cut exactly as before. Print check counts each place on the bed once, also where the caps of two bodies overlap.
+- **Bodies that overlap all face outward.** One of them could open inside out, as if it were a hollow in the other, then grow and export that way: two 10 mm boxes that overlap by half were exported as 1,000 mm³ and -1,000 mm³. Now only a body that lies wholly inside another counts as a hollow. A project saved before keeps its shape as it was; upload the file again to put it right.
+- **Each preset stops where it should.** Bloom after Collar kept Collar's stop, so it ended at step 401 of its 700. Now every preset brings its own stop, and clears the phases another preset had set, also while they run. Phases you made yourself stay.
 - **Rim fold size can be moved back.** It scales every rim's width and the bend together, and going back gives what you had. Before, it set them to values of its own: moving it and putting it back changed the bend from 6.5% to 12.2%, and gave all of Bloom's rims one width.
 - **The Mesh menu shows its lines on a closed shape.** The print solid covers them, so on a paused brain Triangles, Voronoi and Cell fans changed nothing. Choosing one now puts the print solid aside, and Surface brings it back.
 - **Voronoi and Cell fans draw every border.** On uploads, borders that run exactly along an edge of the mesh were left out: 15 on a pot. On the default disk, lines at the rim of a dense mesh cut straight across its ruffles, up to 256 of them; now they follow the rim.
 - **Easier to read and to press.** All text reaches a contrast of 4.5:1, also where a white model lies behind the glass. Before, 41 of the 113 texts on the first screen fell short, and the "Mesh detail limit" warning stood at 1.7:1. Controls are at least 28 px high, or 44 px on touch screens. With the system's Increase contrast on, every control shows its edge.
 - **The keyboard works everywhere.** In Safari, Tab stays inside an open dialog, and no shortcut acts on the page behind one. In Chrome, shortcuts keep working after you move a slider, flip a switch or use a menu. The words with a dotted underline explain themselves with Tab (in Safari with Option-Tab, unless Keyboard navigation is on in the Mac's Keyboard settings), and with a tap on touch screens.
 - **Quick start goes all the way to a print.** It has a fourth step, how to export one, and closes the first time you press Play growth. Buttons that are off while the model grows, such as Snapshot, say so.
-- **A damaged file says what is wrong with it.** An empty file, one that is cut short, one that isn't a mesh, and a project from a newer version each get their own message, with what to do next. Before, they all read "It could not be read as an STL mesh" or "missing or invalid design data". A binary STL with a stray byte at its end no longer slips past the size limit.
+- **A damaged file says what is wrong with it.** An empty file, one that is cut short, one that isn't a mesh, and a project from a newer version each get their own message, with what to do next. Before, they all read "It could not be read as an STL mesh" or "missing or invalid design data". A binary STL opens whenever all its triangles are there, even if its name starts with "solid" and a byte or two at its end is missing or left over, and one with a stray byte no longer slips past the size limit.
 - **Smaller fixes**
   - After Stop, the status reads Paused, not "Contact corrected last step", which looked like an error.
   - Save and Export say where the file went. They used to tell people in Safari to open Safari.
   - The timeline no longer jumps up by 23 px when you click it, and each snapshot's mark stands where the handle stops for it.
   - Grow anyway is asked once per file, not again after Reset or back at step 0.
+  - The status says what to do next for the model as it is. A rim preset on a closed shape, which has no rims to grow, used to say "Press Play growth" while Play was off.
   - The Edges tool is off on the built-in brain, which has no designed edges. While it's on, Print check colors and counts the surface it shows.
   - Explore › Variants gives Repel distance in millimeters, as its slider does.
   - Continuing from a variant clears what was said about the last export.
