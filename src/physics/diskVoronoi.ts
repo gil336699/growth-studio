@@ -37,7 +37,7 @@ export function buildDiskVoronoi(uv: Float32Array, indices: Uint32Array, fans: b
   const rim: number[] = []
   for (let i = 0; i < siteCount; i++) if (Math.hypot(sx[i] - 0.5, sy[i] - 0.5) > 0.49999) rim.push(i)
   rim.sort((a, b) => Math.atan2(sy[a] - 0.5, sx[a] - 0.5) - Math.atan2(sy[b] - 0.5, sx[b] - 0.5))
-  if (!rim.length) return writer.finish(siteCount)
+  if (!rim.length) return writer.finish()
   // How far the rim polygon reaches in every direction from the centre: the rim can't cut a cell that stays within it.
   let within = rim.length < 3 ? -Infinity : Infinity
   for (let k = 0; rim.length >= 3 && k < rim.length; k++) {
@@ -88,7 +88,7 @@ export function buildDiskVoronoi(uv: Float32Array, indices: Uint32Array, fans: b
   // else the one it lies least outside. A point on the rim can lie a hair outside the mesh, because uv is rounded to 32
   // bits. A face that nearly holds it does so in its widened box, so the grid's list for its cell settles it; every face
   // is searched only if none there comes close. 0.20.0 refused a point more than 1e-5 of a face outside. The smaller the
-  // faces, the larger a share of them the same rounding is, so by 8,000 vertices it threw, and the page went blank.
+  // faces, the larger a share of them the same rounding is, so near 5,000 vertices it threw, and the page went blank.
   const CLOSE = 0.01
   let best = -1, bestError = Infinity, bestU = 0, bestV = 0
   const tryFace = (f: number, x: number, y: number) => {
@@ -217,5 +217,5 @@ export function buildDiskVoronoi(uv: Float32Array, indices: Uint32Array, fans: b
     }
     if (fans) for (let k = 0; k < px.length; k++) trace('spokes', px[k], py[k], x, y)
   }
-  return writer.finish(siteCount)
+  return writer.finish()
 }

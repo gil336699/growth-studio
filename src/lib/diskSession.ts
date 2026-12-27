@@ -3,7 +3,7 @@
 // readouts need, and edits are forwarded, so drawing and orbiting stay smooth however long a step takes.
 import { DISK_DEFAULTS, type BrushMode, type GrowingDisk, type StrokePoint } from '../physics/growingDisk'
 import { createLayer, type GrowthLayer, type Vec3 } from '../physics/growthLayers'
-import { statsOf, type Frame, type FrameStats, type FromRunner, type Rim, type ToRunner } from '../physics/simulationRunner'
+import { createSimulationRunner, statsOf, type Frame, type FrameStats, type FromRunner, type Rim, type ToRunner } from '../physics/simulationRunner'
 import { snapOfDisk, type PlayConfig, type Snap } from './playback'
 
 type Mechanics = typeof DISK_DEFAULTS
@@ -21,6 +21,24 @@ export type PlayHandlers = {
 }
 
 const simulationWorker = (): WorkerLike => new Worker(new URL('../physics/simulation.worker.ts', import.meta.url), { type: 'module' })
+// Stands in for a worker whose script doesn't load: the page runs the same steps itself, a batch at a time between
+// frames. That happens in a browser that blocks workers, and in a page left open while a new version went live, since the
+// script it asks for is gone. Until 0.20.1 growth stopped there, and the model, already handed over, couldn't be saved.
+function pageWorker(): WorkerLike {
+  let over = false
+  // Messages are copied and come later, as from a worker.
+  const later = <T>(message: T, take: (copy: T) => void) => {
+    const copy = structuredClone(message)
+    setTimeout(() => { if (!over) take(copy) })
+  }
+  const runner = createSimulationRunner(message => later(message, copy => own.onmessage?.({ data: copy } as MessageEvent<FromRunner>)))
+  const own: WorkerLike = {
+    onmessage: null,
+    postMessage: message => later(message, runner.handle),
+    terminate() { over = true; runner.handle({ kind: 'stop' }) },
+  }
+  return own
+}
 const nextFrame = (callback: () => void) => typeof requestAnimationFrame === 'function'
   ? requestAnimationFrame(callback) : setTimeout(callback, 16)
 
@@ -45,6 +63,8 @@ export function createDiskSession(disk: GrowingDisk, options: {
   let mechanics = { ...(options.mechanics ?? DISK_DEFAULTS) }
   disk.setMechanics(mechanics)
   let worker: WorkerLike | null = null
+  // What the worker has been sent until it first answers, for the page to take over from if it never does.
+  let unanswered: ToRunner[] | null = null
   let mirror: Mirror | null = null
   let busy = false
   let runId = 0
@@ -66,18 +86,25 @@ export function createDiskSession(disk: GrowingDisk, options: {
       initialOverlap: local.initialOverlap, ignoringOverlaps: local.ignoringOverlaps,
       preparationSplits: local.preparationSplits, preparationFlips: local.preparationFlips,
     }
-    worker = createWorker()
+    unanswered = []
+    try { worker = createWorker() } catch { worker = pageWorker() }
     worker.onmessage = receive
-    // A worker script that fails to load would otherwise leave playback waiting forever.
     worker.onerror = event => {
       event.preventDefault?.()
-      if (!released && busy) { finishRun('Growth stopped: the simulation could not start in this browser.'); emit() }
+      if (unanswered) runOnPage(unanswered)
+      else if (!released && busy) { finishRun('Growth stopped because of an error.'); emit() }
     }
-    worker.postMessage({
+    send({
       kind: 'load', source: source && { positions: source.positions, indices: source.indices },
       remeshLength: mechanics.remeshLength, state: local.liveState(), mechanics,
     })
     core = null
+  }
+  function runOnPage(messages: ToRunner[]) {
+    terminate()
+    worker = pageWorker()
+    worker.onmessage = receive
+    for (const message of messages) worker.postMessage(message)
   }
 
   function apply(frame: Frame) {
@@ -124,6 +151,7 @@ export function createDiskSession(disk: GrowingDisk, options: {
   }
 
   function receive({ data }: MessageEvent<FromRunner>) {
+    unanswered = null
     if (data.kind === 'snap') {
       pending.get(data.id)?.(data.snap)
       pending.delete(data.id)
@@ -149,7 +177,7 @@ export function createDiskSession(disk: GrowingDisk, options: {
     worker?.terminate()
     worker = null
   }
-  const send = (message: ToRunner) => worker?.postMessage(message)
+  const send = (message: ToRunner) => { unanswered?.push(message); worker?.postMessage(message) }
 
   return {
     // Geometry and overlays for the view.

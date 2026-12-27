@@ -171,3 +171,40 @@ it('stops at the same step at every Playback speed', async () => {
   // 0.3 % a step, so the sixth step is the first past 1.71 %.
   expect(stops).toEqual([6, 6, 6])
 }, 30000)
+
+it('grows on the page where the worker’s script doesn’t load, so nothing is lost', async () => {
+  // As in a page left open while a new version went live. Growth used to stop there, and Save waited forever.
+  const straight = createGrowingDisk()
+  for (let i = 0; i < 40; i++) straight.step(true)
+  const missing = () => {
+    const worker: WorkerLike = { onmessage: null, postMessage() {}, terminate() {} }
+    setTimeout(() => worker.onerror?.({ preventDefault() {} } as ErrorEvent), 20)
+    return worker
+  }
+  const blocked = () => { throw new Error('No workers here.') }
+  for (const createWorker of [missing, blocked]) {
+    const session = createDiskSession(createGrowingDisk(), { source: null, createWorker })
+    const playing = playToEnd(session, 40, CONFIG)
+    // An edit and a request made before anyone knows.
+    session.setMechanics({ ...DISK_DEFAULTS })
+    expect((await session.requestSnap()).snapshot.positions).toHaveLength(createGrowingDisk().positions.length)
+    expect((await playing).reason).toBe('')
+    expect(session.clock).toBe(40)
+    expect(session.positions).toEqual(straight.positions)
+    expect(Float32Array.from((await session.requestSnap()).snapshot.positions)).toEqual(straight.positions)
+    session.release()
+  }
+})
+
+it('ends the page’s own steps when another model takes over', () => {
+  vi.useFakeTimers()
+  try {
+    const session = createDiskSession(createGrowingDisk(), { source: null, createWorker: () => { throw new Error('No workers here.') } })
+    session.play(null, false, CONFIG, { onSnapshot() {}, onPhase() {}, onStopped() {} })
+    vi.advanceTimersByTime(400)
+    expect(session.clock).toBeGreaterThan(0)
+    session.release()
+    vi.advanceTimersByTime(400)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})

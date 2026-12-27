@@ -2,7 +2,7 @@
 // was made on the page's thread at every new topology, which froze the page as the disk grew.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CellDiagram, CellReply, CellRequest } from '../physics/cellDiagram'
-import { buildDiskVoronoi } from '../physics/diskVoronoi'
+import { makeCells } from '../physics/makeCells'
 
 export type CellWorker = {
   onmessage: ((event: MessageEvent<CellReply>) => void) | null
@@ -14,43 +14,60 @@ export type CellWorker = {
 // has, and where each lies on the starting shape.
 export type Stage = { model: symbol; imported: boolean; vertices: number; rest: ArrayLike<number> }
 export type CellMesh = Stage & Omit<CellRequest, 'id'>
-// A diagram, with the mesh it was made for.
+// A diagram, with the mesh it was made for. Growth only ever appends vertices, and leaves a split face's corners where
+// they were on the sheet, so it fits every later mesh of that growth too: it's only coarser than a new one.
 export type Made = Omit<CellMesh, 'layout'> & { diagram: CellDiagram }
 const spawnWorker = (): CellWorker => new Worker(new URL('../physics/cells.worker.ts', import.meta.url), { type: 'module' })
 
 // Makes one diagram at a time. A mesh asked for meanwhile waits, and only the last one asked for: growth can bring new
 // ones faster than their diagrams can be made. After each diagram the worker rests for as long as it took, so on a big
-// mesh it never keeps a processor to itself.
-export function createCellFeed(deliver: (diagram: CellDiagram, mesh: CellMesh) => void, spawn = spawnWorker) {
-  let worker: CellWorker | null = null, waiting: (() => CellMesh) | null = null
+// mesh it never keeps a processor to itself. Where the worker can't run, the page makes the diagrams, and rests four
+// times as long, so it always has most of its time for the view and the controls. That happens in a browser that blocks
+// workers, and in a page left open while a new version went live: the worker's script it asks for is gone.
+export function createCellFeed(deliver: (diagram: CellDiagram, mesh: CellMesh) => void, spawn = spawnWorker, make = makeCells) {
+  let worker: CellWorker | null = null, onPage = false, waiting: (() => CellMesh) | null = null
   let id = 0, state: 'idle' | 'busy' | 'resting' | 'over' = 'idle', timer: ReturnType<typeof setTimeout> | undefined
   const stop = () => { state = 'over'; clearTimeout(timer); worker?.terminate(); worker = null }
+  const rest = (time: number) => { state = 'resting'; timer = setTimeout(() => { state = 'idle'; next() }, time) }
+  const makeOnPage = (mesh: CellMesh) => {
+    clearTimeout(timer); worker?.terminate(); worker = null
+    onPage = true
+    state = 'busy'
+    // The view draws the mesh first.
+    timer = setTimeout(() => {
+      const started = performance.now()
+      let diagram: CellDiagram | null = null
+      // The view keeps the lines it has, and asks again when the mesh changes.
+      try { diagram = make(mesh) } catch (error) { console.error(error) }
+      rest(4 * (performance.now() - started))
+      if (diagram) deliver(diagram, mesh)
+    })
+  }
   const next = () => {
     if (state !== 'idle' || !waiting) return
     const mesh = waiting(), started = performance.now()
     waiting = null
     state = 'busy'
+    if (onPage) { makeOnPage(mesh); return }
     try {
       worker ??= spawn()
       worker.onmessage = ({ data }) => {
         if (state !== 'busy' || data.id !== id) return
-        state = 'resting'
-        timer = setTimeout(() => { state = 'idle'; next() }, performance.now() - started)
+        rest(performance.now() - started)
         if (data.diagram) deliver(data.diagram, mesh)
       }
-      // The worker's script didn't load: the lines stay as they are.
-      worker.onerror = event => { event.preventDefault(); stop() }
+      worker.onerror = event => { event.preventDefault(); if (state !== 'over') makeOnPage(mesh) }
       const { layout, indices, imported, fans } = mesh
       worker.postMessage({ id: ++id, layout, indices, imported, fans })
     } catch {
-      stop()
+      makeOnPage(mesh)
     }
   }
   return {
-    // mesh is called when its turn comes, for the mesh as it is then. One that can't wait cuts the rest short.
+    // mesh is called when its turn comes, for the mesh as it is then. One that can't wait cuts the worker's rest short.
     want(mesh: () => CellMesh, soon = false) {
       waiting = mesh
-      if (soon && state === 'resting') { clearTimeout(timer); state = 'idle' }
+      if (soon && state === 'resting' && !onPage) { clearTimeout(timer); state = 'idle' }
       next()
     },
     stop,
@@ -113,7 +130,7 @@ export function useCellDiagram(disk: Disk, { imported, show, fans }: { imported:
   const model = useMemo(() => ({ disk, id: Symbol() }), [disk]).id
   const { indices } = disk, vertices = disk.uv.length / 2
   const first = useMemo((): Made | null => show && !imported && disk.uv.length / 2 <= AT_ONCE
-    ? { model, imported, vertices: disk.uv.length / 2, rest: disk.rest, indices: disk.indices, fans, diagram: buildDiskVoronoi(disk.uv, disk.indices, fans) }
+    ? { model, imported, vertices: disk.uv.length / 2, rest: disk.rest, indices: disk.indices, fans, diagram: makeCells({ layout: disk.uv, indices: disk.indices, imported, fans }) }
     : null, [disk, model, imported, show, fans])
   const [kept, setKept] = useState<Made[]>([])
   const best = useMemo(() => show ? bestDiagram({ model, imported, vertices, rest: disk.rest }, fans, [first, ...kept]) : null,

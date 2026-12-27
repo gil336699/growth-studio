@@ -58,6 +58,11 @@ export function Variants({ disk, source, mechanics, layers, onUse }: {
         worker.terminate()
         return { ...result, error: data.message }
       }))
+      // Its script didn't load, as in a page left open while a new version went live.
+      worker.onerror = event => {
+        event.preventDefault()
+        setResults(current => current.map((result, i) => i === id ? { ...result, error: 'Couldn’t start. Save the project, then reload the page.' } : result))
+      }
       worker.postMessage({ id, source, snapshot, mechanics: variant.mechanics, layers: variant.layers, steps } satisfies VariantRequest)
       return worker
     })

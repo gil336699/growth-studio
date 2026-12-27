@@ -14,10 +14,13 @@ class FakeWorker implements CellWorker {
 }
 const model = Symbol()
 const mesh = (vertices: number): CellMesh => ({ model, vertices, rest: [], layout: new Float32Array(vertices * 2), indices: new Uint32Array(3), imported: false, fans: false })
-const diagram = (vertexCount: number) => ({ vertexCount }) as unknown as CellDiagram
+// One told apart by how many points it has.
+const diagram = (points: number) => ({ corners: new Uint32Array(3 * points) }) as CellDiagram
+const pointsOf = (made: CellDiagram) => made.corners.length / 3
 
 let worker: FakeWorker, spawned: number, delivered: number[]
-const feed = () => createCellFeed(made => delivered.push(made.vertexCount), () => { spawned++; return worker = new FakeWorker() })
+const feed = (make?: (mesh: Omit<CellRequest, 'id'>) => CellDiagram) =>
+  createCellFeed(made => delivered.push(pointsOf(made)), () => { spawned++; return worker = new FakeWorker() }, make)
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }); spawned = 0; delivered = [] })
 afterEach(() => { vi.useRealTimers() })
 
@@ -80,19 +83,52 @@ describe('making cell diagrams while the disk grows', () => {
     expect(worker.sent).toHaveLength(1)
   })
 
-  it('keeps the lines it has when a diagram fails or the worker can’t start, and never throws', () => {
+  it('keeps the lines it has when a diagram fails, and goes on with the next', () => {
     const cells = feed()
     cells.want(() => mesh(100))
     worker.answer(null)
     vi.runAllTimers()
     cells.want(() => mesh(200))
+    expect(worker.sent).toHaveLength(2)
     worker.answer(diagram(200))
     expect(delivered).toEqual([200])
-    worker.onerror?.({ preventDefault() {} } as ErrorEvent)
+  })
+
+  it('makes them on the page where the worker can’t run, for a fifth of its time at most', () => {
+    // Each takes 50 ms here, and the one of 300 vertices fails.
+    const make = ({ layout }: Omit<CellRequest, 'id'>) => {
+      vi.advanceTimersByTime(50)
+      if (layout.length === 600) throw new Error('No diagram.')
+      return diagram(layout.length / 2)
+    }
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const blocked = createCellFeed(made => delivered.push(pointsOf(made)), () => { throw new Error('No workers here.') }, make)
+    for (const cells of [feed(make), blocked]) {
+      delivered = []
+      cells.want(() => mesh(100))
+      // The script didn't load, as in a page left open while a new version went live.
+      if (cells !== blocked) worker.onerror?.({ preventDefault() {} } as ErrorEvent)
+      vi.advanceTimersByTime(1)
+      expect(delivered).toEqual([100])
+      // Not even a mesh that can't wait cuts this rest short: the page would stand still while the timeline is scrubbed.
+      cells.want(() => mesh(200), true)
+      vi.advanceTimersByTime(190)
+      expect(delivered).toEqual([100])
+      vi.advanceTimersByTime(12)
+      expect(delivered).toEqual([100, 200])
+      cells.want(() => mesh(300))
+      vi.runAllTimers()
+      cells.want(() => mesh(400))
+      vi.runAllTimers()
+      expect(delivered).toEqual([100, 200, 400])
+      cells.want(() => mesh(500))
+      cells.stop()
+      vi.runAllTimers()
+      expect(delivered).toEqual([100, 200, 400])
+    }
     expect(worker.terminated).toBe(true)
-    const none = createCellFeed(made => delivered.push(made.vertexCount), () => { throw new Error('No workers here.') })
-    expect(() => none.want(() => mesh(300))).not.toThrow()
-    expect(delivered).toEqual([200])
+    expect(log).toHaveBeenCalledTimes(2)
+    log.mockRestore()
   })
 })
 

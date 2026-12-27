@@ -125,5 +125,5 @@ export function buildSurfaceVoronoi(positions: Float32Array, indices: Uint32Arra
       }
     }
   }
-  return writer.finish(positions.length / 3)
+  return writer.finish()
 }

@@ -45,6 +45,25 @@ describe('the cells of an uploaded surface', () => {
     }
   })
 
+  it('draws every border of a regular grid, where four cells meet at a point', () => {
+    // As in a CAD plate: each cell is the square around its vertex, so the borders are straight lines halfway between.
+    const side = 6, positions: number[] = [], indices: number[] = []
+    for (let y = 0; y <= side; y++) for (let x = 0; x <= side; x++) positions.push(x, y, 0)
+    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+      const a = y * (side + 1) + x
+      indices.push(a, a + 1, a + side + 1, a + 1, a + side + 2, a + side + 1)
+    }
+    const diagram = buildSurfaceVoronoi(Float32Array.from(positions), Uint32Array.from(indices), false)
+    const lines = placeLines(diagram, diagram.borders, positions)
+    let length = 0
+    for (let s = 0; s < lines.length; s += 6) {
+      const [x0, y0, , x1, y1] = lines.subarray(s, s + 6)
+      expect(Math.min(Math.abs(x0 % 1 - 0.5) + Math.abs(x1 % 1 - 0.5), Math.abs(y0 % 1 - 0.5) + Math.abs(y1 % 1 - 0.5))).toBeLessThan(1e-6)
+      length += Math.hypot(x1 - x0, y1 - y0)
+    }
+    expect(length).toBeCloseTo(2 * side * side, 4)
+  })
+
   it('draws the lines 0.20.0 drew, where folds touch and across long thin faces too', () => {
     const { positions, indices } = foldedSheets()
     const old = build0200(positions, indices), diagram = buildSurfaceVoronoi(positions, indices, true)

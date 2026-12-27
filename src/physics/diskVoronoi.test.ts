@@ -26,14 +26,30 @@ function denseDisk() {
   }
   return { uv: Float32Array.from(uv), indices: Uint32Array.from(indices) }
 }
+// How far inside a rim with this many even sides a point lies: 0 on it, less than 0 outside.
+function depth(x: number, y: number, sides: number) {
+  const turn = 2 * Math.PI / sides, middle = (Math.floor(Math.atan2(y - 0.5, x - 0.5) / turn) + 0.5) * turn
+  return 0.5 * Math.cos(turn / 2) - (x - 0.5) * Math.cos(middle) - (y - 0.5) * Math.sin(middle)
+}
+// The rim itself, as lines much shorter than the ones drawn along it.
+function rimLines(sides: number, pieces: number) {
+  const lines: number[] = [], corner = (side: number) => [0.5 + 0.5 * Math.cos(2 * Math.PI * side / sides), 0.5 + 0.5 * Math.sin(2 * Math.PI * side / sides)]
+  for (let side = 0; side < sides; side++) for (let k = 0; k < pieces; k++) {
+    const [ax, ay] = corner(side), [bx, by] = corner(side + 1)
+    for (const t of [k / pieces, (k + 1) / pieces]) lines.push(ax + t * (bx - ax), ay + t * (by - ay), 0)
+  }
+  return Float32Array.from(lines)
+}
 const flat = (uv: Float32Array) => { const positions = new Float32Array(uv.length / 2 * 3); for (let v = 0; v < uv.length / 2; v++) positions.set(uv.subarray(v * 2, v * 2 + 2), v * 3); return positions }
 
 describe("the disk's cells", () => {
   it('draws the lines 0.20.0 drew, as the disk grows', () => {
     const disk = createGrowingDisk()
     disk.setMechanics({ ...DISK_DEFAULTS, unlimitedDetail: 1 })
-    for (const vertices of [disk.uv.length / 2, 300]) {
+    for (const vertices of [469, 700]) {
       while (disk.uv.length / 2 < vertices) disk.step(true)
+      expect(disk.uv.length / 2).toBeGreaterThanOrEqual(vertices)
+      expect(disk.uv.length / 2).toBeLessThan(vertices + 20)
       const old = build0200(disk.uv, disk.indices), diagram = buildDiskVoronoi(disk.uv, disk.indices, true)
       const borders = placeLines(diagram, diagram.borders, disk.positions), spokes = placeLines(diagram, diagram.spokes, disk.positions)
       const oldBorders = lines0200(old, disk.positions, false).positions, both = lines0200(old, disk.positions, true).positions
@@ -68,13 +84,31 @@ describe("the disk's cells", () => {
         const d = Math.hypot(uv[v] - x, uv[v + 1] - y)
         if (d < first) { second = first; first = d } else if (d < second) second = d
       }
-      const onRim = Math.hypot(x - 0.5, y - 0.5) > 0.5 * Math.cos(Math.PI / 72) - 1e-6
-      if (onRim) continue
+      if (depth(x, y, 72) < 1e-6) continue
       between++
       expect(second - first).toBeLessThan(1e-6)
     }
     expect(between).toBeGreaterThan(1000)
+    // None is missing along the rim, where rounded points can lie a hair outside every face: what 0.20.0 refused.
+    expect(farthestFrom(rimLines(72, 32), lines)).toBeLessThan(1e-6)
   }, 30_000)
+
+  it('cuts a cell at the rim even where it reaches past it by a hair', () => {
+    // Behind the middle of each of the rim's 72 sides, a vertex whose cell would cross the rim by 0.4% of the disk's radius.
+    const sides = 72, uv: number[] = [], indices: number[] = []
+    for (let k = 0; k < sides; k++) uv.push(0.5 + 0.5 * Math.cos(2 * Math.PI * k / sides), 0.5 + 0.5 * Math.sin(2 * Math.PI * k / sides))
+    const behind = 0.5 * Math.cos(Math.PI / sides) - 0.02
+    for (let k = 0; k < sides; k++) uv.push(0.5 + behind * Math.cos(2 * Math.PI * (k + 0.5) / sides), 0.5 + behind * Math.sin(2 * Math.PI * (k + 0.5) / sides))
+    uv.push(0.5, 0.5)
+    for (let k = 0; k < sides; k++) {
+      const next = (k + 1) % sides
+      indices.push(k, next, sides + k, next, sides + next, sides + k, sides + k, sides + next, 2 * sides)
+    }
+    const diagram = buildDiskVoronoi(Float32Array.from(uv), Uint32Array.from(indices), false)
+    const lines = placeLines(diagram, diagram.borders, flat(Float32Array.from(uv)))
+    for (let p = 0; p < lines.length; p += 3) expect(depth(lines[p], lines[p + 1], sides)).toBeGreaterThan(-1e-6)
+    expect(farthestFrom(rimLines(sides, 16), lines)).toBeLessThan(1e-6)
+  })
 
   it('leaves out what a mesh has no place for, instead of failing', () => {
     // Nothing on the rim, so there's no disk to cut cells from.

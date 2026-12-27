@@ -8,9 +8,6 @@ export type CellDiagram = {
   // Pairs of points: the borders between cells, and for Cell fans, the lines inside each cell.
   borders: Uint32Array
   spokes: Uint32Array
-  // How many vertices its mesh had. Growth only ever appends vertices, and leaves a split face's corners where they
-  // were on the sheet, so a diagram fits every later mesh of the same model: it's only coarser than a new one.
-  vertexCount: number
 }
 
 // What the worker needs to make one: a disk's flat layout (uv), or an uploaded surface's positions.
@@ -39,9 +36,9 @@ export function createDiagramWriter() {
       lines[kind][used[kind]++] = from
       lines[kind][used[kind]++] = to
     },
-    finish: (vertexCount: number): CellDiagram => ({
+    finish: (): CellDiagram => ({
       corners: corners.slice(0, points * 3), weights: weights.slice(0, points * 2),
-      borders: lines.borders.slice(0, used.borders), spokes: lines.spokes.slice(0, used.spokes), vertexCount,
+      borders: lines.borders.slice(0, used.borders), spokes: lines.spokes.slice(0, used.spokes),
     }),
   }
 }
