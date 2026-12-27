@@ -1,5 +1,17 @@
 # Growth Studio Changelog
 
+## 0.20.1 2026-12-26
+
+- **The default disk no longer freezes the page as it grows, or takes it down.** The page itself worked out the lines of the Voronoi view, again each time the disk got new points, and twice the points took it four times as long: in Safari's engine 0.6 s at 1,000 points and 10 s at 4,000. Near 5,000 points it failed, and an error there blanked the whole page, with any unsaved work. With **No limit** on, that came within a minute or so. 0.19.2 and earlier did the same; 0.20.0 only got there sooner, since it grows faster. Now a background worker makes the lines, 550 times as fast at 4,000 points (0.02 s), and the page only draws them. In WebKit, Safari's engine, the disk grew with No limit for 8 minutes, to 36,000 points, without a pause longer than 0.09 s.
+- **The lines are the same ones**, and they stay on while you scrub the timeline. Uploaded models get theirs sooner too. In Safari's engine, a keychain tag's take 0.3 s instead of 3.6 s, and those of an STL of 181,000 triangles 2 s instead of 16 s, which ended in a freeze of over a second (3 s in Chrome).
+- **A tab left open while a new version goes live keeps working.** The files its background workers need are gone from the site by then, so growth stopped with "could not start in this browser", and Save then did nothing. Now the page does their work itself: the model grows, less smoothly if it's a big one, and saves. Reload to get the new version.
+- **If the 3D view ever fails, only the view stops.** A card takes its place, growth pauses, and you can save the project and show the view again. The card also comes up if the graphics chip drops out, for example after sleep, and it says so if the browser has no WebGL. Before, a failed view blanked the page.
+- **Step shows its steps on a big disk.** It ran all 100 of them before showing any, which on a dense disk looked like a freeze. Stop now works in between. **Stop at** stops at the same step at every Playback speed.
+- **Huge models leave more memory free.** The timeline still keeps up to 80 snapshots, but no more than 2 million points in all of them: 80 snapshots of up to 25,000 points, fewer of bigger models.
+- **Projects saved from a variant open again.** Explore › Variants could take a setting past the end of its slider, such as Bend stiffness to 32%, and a project saved with that was refused as invalid. Variants now stay inside the sliders, and projects saved that way open.
+- Export says "Closed solid" only when the check found the solid closed. Where it isn't, it now says along how many edges, instead of calling it closed. The message goes when you grow on.
+- The notice about a dense mesh gives advice that fits: a file can be reduced, while a mesh that growth refined stops refining when you turn off No limit or lower Mesh detail limit. It used to tell a grown disk to use Fusion's Reduce.
+
 ## 0.20.0 2026-12-19
 
 - **Growth runs about 3.4 times as fast, and grows exactly the same shapes.** In Chrome the built-in brain grows its 420 steps in 27 s instead of 93 s, and in 40 s instead of 158 s with Fine folds, and each exported STL is the same file, byte for byte. Across nine models, from the default disk to the brain, the physics takes 66 s where it took 225 s: 2.6 times as fast on the default disk, 3.4 on the weave vase, 3.5 on a pot, and 3.9 on the brain (in Node on an M1 Max; README › Speed). Each model grows as it did in 0.19.2, bit for bit, so a project saved in 0.19.2 carries on the same.

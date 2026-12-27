@@ -3,7 +3,7 @@
 // mesh edge, so they bend with the sheet.
 //
 // 0.20.0 cut each cell against every other vertex, and searched every edge and face for each point. Its time grew with
-// the square of the vertex count, to 14 s at 4,000 vertices, on the page's thread at every new topology: with No limit
+// the square of the vertex count, to 10 s at 4,000 vertices, on the page's thread at every new topology: with No limit
 // the page froze. Here a cell is cut only by the vertices near enough to reach it, and grids of the edges and faces
 // give each point only the ones around it. The lines come out the same (see the tests), except that a border between
 // two cells is drawn once instead of twice.
