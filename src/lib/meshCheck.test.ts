@@ -59,22 +59,26 @@ describe('orientClosed', () => {
     }
   })
 
-  // Several bodies in one mesh, each given its own points, and each body's volume once orientClosed has turned them.
+  // Several bodies in one mesh, each given its own points and turned over where `over` says so.
   type Body = { positions: number[]; indices: number[] }
-  const volumes = (bodies: Body[], over: boolean[]) => {
+  const together = (bodies: Body[], over: boolean[]) => {
     const positions: number[] = [], indices: number[] = [], ends: number[] = []
     bodies.forEach((body, i) => {
       const all = [...Array(body.indices.length / 3).keys()], first = positions.length / 3
-      indices.push(...(over[i] ? turnOver(body.indices, all) : body.indices).map(v => v + first))
-      positions.push(...body.positions)
+      for (const v of over[i] ? turnOver(body.indices, all) : body.indices) indices.push(v + first)
+      for (const x of body.positions) positions.push(x)
       ends.push(indices.length)
     })
-    const fixed = orientClosed(positions, indices)!
+    return { positions, indices, ends }
+  }
+  // Each body's volume once orientClosed has turned them.
+  const volumes = (bodies: Body[], over: boolean[]) => {
+    const { positions, indices, ends } = together(bodies, over), fixed = orientClosed(positions, indices)!
     return ends.map((end, i) => signedVolume(positions, fixed.subarray(ends[i - 1] ?? 0, end)))
   }
   const placed = ({ positions, indices }: Body, scale: number[], move: number[]) => ({ positions: positions.map((x, i) => x * scale[i % 3] + move[i % 3]), indices })
-  const ball = (radius: number): Body => {
-    const { positions, indices } = readGrowthStl(stl(ballTriangles(2)), 'ball.stl')
+  const ball = (radius: number, subdivisions = 2): Body => {
+    const { positions, indices } = readGrowthStl(stl(ballTriangles(subdivisions)), 'ball.stl')
     return { positions: Array.from(positions, x => x * radius), indices: Array.from(indices) }
   }
   const both = (check: (over: boolean[]) => void) => { for (const over of [[false, false], [true, false], [false, true], [true, true]]) check(over) }
@@ -107,18 +111,95 @@ describe('orientClosed', () => {
     both(over => { for (const volume of volumes(bodies, over)) expect(volume).toBeGreaterThan(0) })
   })
 
-  it('turns a body loose in a hollow outward again, and hollows that overlap each other inward', () => {
+  it('goes by how much of its area lies in another body, not by how many of its faces', () => {
+    // A block with its lowest fifth sunk in a slab, and a thousand of its thousand and twelve faces at its foot.
+    const slab = placed(box(), [10, 10, 2], [-4, -4, -1.8]), post: Body = { positions: box().positions, indices: box().indices.slice() }
+    for (let k = 0; k < 500; k++) {
+      // A point in the middle of one of the foot's faces makes three of it, and leaves its edges as they were.
+      const [i, j, l] = post.indices.splice(0, 3), n = post.positions.length / 3
+      post.positions.push(...[0, 1, 2].map(axis => (post.positions[i * 3 + axis] + post.positions[j * 3 + axis] + post.positions[l * 3 + axis]) / 3))
+      post.indices.unshift(i, j, n); post.indices.push(j, l, n, l, i, n)
+    }
+    both(over => { const [under, block] = volumes([slab, post], over); expect(under).toBeCloseTo(200, 6); expect(block).toBeCloseTo(1, 6) })
+  })
+
+  it('turns a body loose in a hollow outward again', () => {
     for (const over of [[false, false, false], [true, false, true], [false, true, false]]) {
       const [outer, hollow, core] = volumes([ball(1), ball(0.6), ball(0.3)], over)
       expect(outer).toBeGreaterThan(3)
       expect(hollow).toBeCloseTo(-outer * 0.6 ** 3, 4)
       expect(core).toBeCloseTo(outer * 0.3 ** 3, 4)
-      const rooms = [placed(ball(0.3), [1, 1, 1], [-0.1, 0, 0]), placed(ball(0.3), [1, 1, 1], [0.1, 0.02, 0.03])]
-      const [around, left, right] = volumes([ball(1), ...rooms], over)
-      expect(around).toBeCloseTo(outer, 6)
-      expect(left).toBeCloseTo(-outer * 0.3 ** 3, 4)
-      expect(right).toBeCloseTo(-outer * 0.3 ** 3, 4)
     }
+  })
+
+  // Bodies (1) and hollows (-1) that touch or overlap, all tilted, so that no two faces lie exactly flat on each other.
+  const [cz, sz, cx, sx] = [Math.cos(0.4), Math.sin(0.4), Math.cos(0.7), Math.sin(0.7)]
+  const tilted = ({ positions, indices }: Body): Body => ({
+    positions: Array.from({ length: positions.length / 3 }, (_, i) => {
+      const [x, y, z] = positions.slice(i * 3, i * 3 + 3), u = cz * x - sz * y, v = sz * x + cz * y
+      return [u, cx * v - sx * z, sx * v + cx * z]
+    }).flat(), indices,
+  })
+  const block = (size: number[], at: number[]) => tilted(placed(box(), size, at))
+  const outside: [Body, number] = [block([10, 10, 10], [0, 0, 0]), 1], hollow: [Body, number] = [block([8, 8, 8], [1, 1, 1]), -1]
+  // A cube on one of its corners, moved up until the corner at its top touches the side of the block it is in.
+  const onCorner = tilted(placed(box(), [2, 2, 2], [-1, -1, -1])), top = Math.max(...onCorner.positions.filter((_, i) => i % 3 === 2))
+  // A ball whose points are moved in and out by up to 1.5% of its radius.
+  const rough = (radius: number, seed: number) => { const { positions, indices } = ball(radius, 3); return { positions: positions.map((x, i) => x * (1 + 0.015 * Math.sin(Math.floor(i / 3) * 78.233 + seed))), indices } }
+  const assemblies: Record<string, [Body, number][]> = {
+    'a post into the floor and the ceiling of a hollow': [outside, hollow, [block([1, 1, 8.8], [4, 4, 0.6]), 1]],
+    'a post from the floor to the ceiling of a hollow': [outside, hollow, [block([1, 1, 8], [4, 4, 1]), 1]],
+    'a part that stands in a hollow': [outside, hollow, [block([3, 3, 3], [4, 4, 1]), 1]],
+    'a rod through a hollow and out of both sides': [outside, hollow, [block([1, 1, 14], [4, 4, -2]), 1]],
+    'a hollow that another body mostly fills': [outside, [block([4, 4, 4], [3, 3, 3]), -1], [block([5, 5, 9], [2.5, 2.5, 4.5]), 1]],
+    'rooms that open into each other': [outside, [block([4, 4, 4], [1, 1, 1]), -1], [block([4, 4, 4], [4, 4, 4]), -1]],
+    'a rod inside a block, through two small rooms': [outside, [block([2, 2, 2], [4, 4, 1.5]), -1], [block([2, 2, 2], [4, 4, 6]), -1], [block([1, 1, 9], [4.5, 4.5, 0.5]), 1]],
+    'a hollow whose thin wall crosses the outside in places': [[rough(1, 0), 1], [rough(0.98, 2), -1]],
+    'a peg whose end lies in the side of a block': [outside, [block([1, 1, 6], [4, 4, 4]), 1]],
+    // Straight ones, 0.00005 of 10 apart: the boxes around their faces don't overlap.
+    'a peg that ends a hair from the side of a block': [[placed(box(), [10, 10, 10], [0, 0, 0]), 1], [placed(box(), [1, 1, 6], [4, 4, 3.99995]), 1]],
+    'a rod inside a block that ends a hair from a small room': [[placed(box(), [10, 10, 10], [0, 0, 0]), 1], [placed(box(), [2, 2, 2], [4, 4, 1.5]), -1], [placed(box(), [1, 1, 5], [4.5, 4.5, 3.50005]), 1]],
+    'a part that touches the side of a block with one corner': [outside, [tilted(placed(onCorner, [1, 1, 1], [5, 5, 10 - top])), 1]],
+  }
+
+  it.each(Object.entries(assemblies))('leaves %s as the file has it, and turns it back from inside out', (_name, pieces) => {
+    const bodies = pieces.map(([body]) => body), right = pieces.map(([, side]) => side < 0), { positions, indices } = together(bodies, right)
+    expect(Array.from(orientClosed(positions, indices)!)).toEqual(indices)
+    expect(volumes(bodies, right.map(over => !over)).map(Math.sign)).toEqual(pieces.map(([, side]) => side))
+  })
+
+  it('finds the hollows in a file that has every piece facing outward', () => {
+    // Not a rod inside a block, which looks like a hollow itself, nor the thin wall: a part may touch the outside too.
+    const told = Object.entries(assemblies).filter(([name]) => !/rod inside|thin wall/.test(name))
+    expect(told).toHaveLength(9)
+    for (const [name, pieces] of told) {
+      expect(volumes(pieces.map(([body]) => body), pieces.map(() => false)).map(Math.sign), name).toEqual(pieces.map(([, side]) => side))
+    }
+  })
+
+  it('finds a hollow that faces outward beside one that faces the right way, also with a part in it', () => {
+    const beside = (body: Body) => placed(body, [1, 1, 1], [30, 0, 0]), part = block([3, 3, 3], [4, 4, 1])
+    const pieces = [outside[0], hollow[0], beside(outside[0]), beside(hollow[0]), beside(part)]
+    expect(volumes(pieces, [false, true, false, false, false]).map(Math.sign)).toEqual([1, -1, 1, -1, 1])
+  })
+
+  it('takes a piece to face the way most of its area does in the file', () => {
+    // Three of the twelve faces of each piece but the outside are turned the wrong way.
+    const { positions, indices } = together([outside[0], hollow[0], block([1, 1, 8.8], [4, 4, 0.6])], [false, true, false])
+    const fixed = orientClosed(positions, turnOver(indices, [12, 15, 20, 24, 29, 33]))!
+    expect(Array.from(fixed)).toEqual(indices)
+  })
+
+  it('does not take a face with no area for one that touches a hollow', () => {
+    // A block with a sloping top. A point on the diagonal of the top makes a face with no area there, and the box around
+    // that face reaches down into the hollow.
+    const wedge = { positions: box().positions.map((x, i, all) => i % 3 === 2 ? x * (10 + 10 * all[i - 2]) : x * 10), indices: box().indices.slice() }
+    const [a, b, c, , , d] = wedge.indices.splice(6, 6)
+    wedge.positions.push(5, 5, 15)
+    wedge.indices.push(a, b, c, a, c, 8, 8, c, d, a, 8, d)
+    const [block, room] = volumes([wedge, placed(box(), [3, 8, 12], [6, 1, 2])], [false, false])
+    expect(block).toBeCloseTo(1500, 6)
+    expect(room).toBeCloseTo(-288, 6)
   })
 
   it('refuses an open mesh and edges shared by more than two faces', () => {

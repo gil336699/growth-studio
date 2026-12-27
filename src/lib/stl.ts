@@ -20,13 +20,14 @@ function countWord(buffer: ArrayBuffer, word: string, most = Infinity) {
   return count
 }
 
-// What a file says it holds, and what is there. A binary STL counts its triangles in its header. A text one has "solid"
-// within its first few bytes, but so do the headers some programs write, so a file whose size fits its count, or one
-// that never names a facet or its end, isn't text.
+// What a file says it holds, and what is there. A binary STL counts its triangles in the four bytes after its header. A
+// text one has "solid" within its first few bytes, but so do the headers some programs write. In a text file those four
+// bytes are letters, which read as a count of over a hundred million. A file that never names a facet or its end isn't
+// text either.
 function stlContents(buffer: ArrayBuffer): { text: boolean; says: number; holds: number } {
   const size = buffer.byteLength, says = size >= 84 ? new DataView(buffer).getUint32(80, true) : 0
   const start = String.fromCharCode(...new Uint8Array(buffer, 0, Math.min(10, size)))
-  if (84 + says * 50 !== size && /^.{0,4}solid/s.test(start) && (size < 84 || countWord(buffer, 'facet', 1) || countWord(buffer, 'endsolid', 1))) {
+  if (/^.{0,4}solid/s.test(start) && (size < 84 || says > 1e8 && (countWord(buffer, 'facet', 1) || countWord(buffer, 'endsolid', 1)))) {
     const facets = countWord(buffer, 'endfacet')
     return { text: true, says: facets, holds: facets }
   }

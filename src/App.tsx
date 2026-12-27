@@ -22,7 +22,7 @@ import {
 import { formSize, rimWaves } from './lib/formReadouts'
 import { exportBinaryStl, exportObj } from './lib/meshExport'
 import { presetPhases, PRESETS } from './lib/presets'
-import { RIM_FOLD_RANGE, RIM_FOLD_STEP, rimFoldRange, scaleRimFolds, type RimFolds } from './lib/rimFold'
+import { RIM_FOLD_RANGE, RIM_FOLD_STEP, rimFoldAt, rimFoldRange, scaleRimFolds, type RimFolds } from './lib/rimFold'
 import { rangeFill } from './lib/rangeFill'
 import { guardTouchSliders } from './lib/touchSliders'
 import { saveFile, saveMessage } from './lib/saveFile'
@@ -220,8 +220,9 @@ export function App() {
   const active = running || manualQueue > 0 || disk.busy
   const canSimulate = !loading && !disk.initialOverlap && disk.canGrow
   // Play is off while a surface that crosses itself waits for Grow anyway, and where nothing would grow.
+  const playName = relaxing ? 'Play relaxation' : 'Play growth'
   const nextStep = disk.initialOverlap ? 'Choose Grow anyway first: it crosses itself.'
-    : disk.canGrow ? `Press Play growth${said.next === 'phases' ? ' or Run phases' : ''}.`
+    : disk.canGrow ? `Press ${playName}${said.next === 'phases' && phases.length ? ' or Run phases' : ''}.`
       : rims.length ? 'Turn on a layer or paint, so it grows.' : 'This shape has no open rims: paint growth or add a layer.'
   const notice = said.next ? `${said.text} ${nextStep}` : said.text
   // The shape's size in solver units, which Fold size's lengths scale to, and the fold size the split length now matches.
@@ -542,7 +543,7 @@ export function App() {
   // A closed shape, the built-in brain or an upload, grows over its whole surface with the Brain folds recipe: over a soft
   // core, until step 420, with its print solid shown. A flat bottom doesn't grow and is held still. Layers, growth
   // settings and print settings are replaced; other settings stay. Returns the end of the notice about it.
-  const startClosed = (source: GrowthStlSource, size: FoldSize) => {
+  const startClosed = (source: GrowthStlSource, size: FoldSize, keepView = false) => {
     stopPlayback()
     const settings = { ...brainMechanics(mechanics, size, sourceRadius(source)), holdStill: 0 }
     const fresh = freshSurface(source, brainLayers(Boolean(source.brain)), settings, surface => {
@@ -551,8 +552,7 @@ export function App() {
     setInput(source)
     setMechanics(settings)
     adopt(fresh)
-    // Fold size can swap the brain for the same one meshed anew: the view stays.
-    if (!(source.brain && input?.brain)) frame()
+    if (!keepView) frame()
     setFoldChoice(size)
     setStopAt(BRAIN_STOP)
     setPhases([])
@@ -689,12 +689,12 @@ export function App() {
     setNearlyClosed(false)
     showImportError('')
   }
-  const loadBrain = async (size: FoldSize) => {
+  const loadBrain = async (size: FoldSize, keepView = false) => {
     stopPlayback()
     setLoading(true)
     showImportError('')
     try {
-      startClosed(await loadBuiltInBrain(size), size)
+      startClosed(await loadBuiltInBrain(size), size, keepView)
       setNearlyClosed(false)
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'It could not be loaded.'
@@ -705,11 +705,12 @@ export function App() {
   }
   // Fold size changes the split length, at any time: growth carries on at the new size, and what has grown stays. Only
   // the built-in brain, before it grows, is swapped for one meshed at the new size, as a fresh brain of that size starts.
+  // It's the same brain, so the view stays.
   const changeFold = (size: FoldSize) => {
     if (size === foldNow) return
     const label = FOLD_SIZES[size].label
     if (!grown && input?.brain) {
-      guard(`Load the built-in brain with ${label.toLowerCase()} folds?`, 'Load', () => void loadBrain(size))
+      guard(`Load the built-in brain with ${label.toLowerCase()} folds?`, 'Load', () => void loadBrain(size, true))
       return
     }
     setMechanics(current => {
@@ -1073,7 +1074,7 @@ export function App() {
   const transport = <div className="transport" role="group" aria-label="Playback">
     <button className="primary" disabled={stopping || (!active && !canSimulate)} data-key="Space"
       data-tip={stopping ? 'Stopping after the current step.' : active ? 'Stop growing.' : blockedReason || (relaxing ? 'Let the shape settle without adding growth, until you stop it.' : 'Grow continuously until you stop it, or until Stop at is reached.')}
-      onClick={() => active ? stopPlayback() : play()}><Icon name={active ? 'stop' : 'play'} />{active ? 'Stop' : relaxing ? 'Play relaxation' : 'Play growth'}</button>
+      onClick={() => active ? stopPlayback() : play()}><Icon name={active ? 'stop' : 'play'} />{active ? 'Stop' : playName}</button>
     <button disabled={active || !canSimulate} data-key="."
       data-tip={active ? STOP_FIRST : blockedReason || `Run ${manualSteps} steps, then pause. Manual step size, under Simulation › Advanced, sets how many.`} onClick={stepOnce}><Icon name="step" /><span className="compact-label">Step {manualSteps}</span></button>
     <button disabled={loading} data-tip={input?.brain?.builtin ? 'Go back to the smooth brain at this fold size, and clear the timeline and your paint. Layers and settings stay.'
@@ -1272,7 +1273,7 @@ export function App() {
         </div>
         <Timeline marks={snapshots.map(s => s.mark)} viewing={viewing} step={step} strain={disk.strain} every={every} active={active}
           phases={phases} phaseIndex={phaseIndex} onScrub={index => void scrub(index)} onSnapshot={() => void takeSnapshot()} onEvery={setEvery}
-          onPhases={next => { setPhases(next); touch() }} onRunPhases={runPhases} blocked={active ? '' : blockedReason} transport={transport} status={status} />
+          onPhases={next => { if (!next.length && phaseIndex !== null) stopPlayback(); setPhases(next); touch() }} onRunPhases={runPhases} blocked={active ? '' : blockedReason} transport={transport} status={status} />
       </div>
     </section>
 
@@ -1299,7 +1300,7 @@ export function App() {
             {!foldNow && <p className="hint">Remesh edge length is set under Simulation › Advanced. Choose a size to use Fold size again.</p>}
           </div>}
           {rimWidths.length > 0 && <>
-            <Slider label="Rim fold size" value={Math.min(rimFolds[1], Math.max(rimFolds[0], rimWidths[0]))}
+            <Slider label="Rim fold size" value={rimFoldAt(rimFold, lastRimFold)}
               display={rimWidths[0] < 0.15 ? 'Fine' : rimWidths[0] < 0.25 ? 'Medium' : 'Broad'} min={rimFolds[0]} max={rimFolds[1]} step={RIM_FOLD_STEP}
               title={`How big a rim's folds grow: scales ${rimWidths.length > 1 ? "every rim's growth width" : "the rim's growth width"} and the bend stiffness together. Finer folds need a narrow field and a soft sheet.`} onChange={setRimFold} />
             <p className="hint">Rim {rimWidths.length > 1 ? 'widths' : 'width'} {rimWidths.map(width => percent(width)).join(', ')} · bend {percent(mechanics.bending, 1)}. Smaller folds also need a small Remesh edge length.</p>

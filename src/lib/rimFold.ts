@@ -24,10 +24,16 @@ export function rimFoldRange(now: RimFold, last: RimFolds | null = null): [numbe
   return [Math.min(RIM_FOLD_RANGE[0], start), Math.max(RIM_FOLD_RANGE[1], start)]
 }
 
-// The widths and bend with the first rim this wide. The control's steps can pass the start by, so the step nearest to it
-// is the start itself.
+// Where the control stands for a width: at the step nearest to it. A range input can stand nowhere else, and given a value
+// between two steps it reports the step it took as a change of its own.
+const stepAt = (width: number, [low, high]: readonly [number, number]) =>
+  Number((low + Math.min(Math.round((width - low) / RIM_FOLD_STEP), Math.floor((high - low) / RIM_FOLD_STEP + 1e-6)) * RIM_FOLD_STEP).toFixed(9))
+export const rimFoldAt = (now: RimFold, last: RimFolds | null = null) => stepAt(now.widths[0], rimFoldRange(now, last))
+
+// The widths and bend with the first rim this wide. The step nearest to the start is the start itself, which can lie
+// between two steps.
 export function scaleRimFolds(now: RimFold, width: number, last: RimFolds | null = null): RimFolds {
   const from = startOf(now, last), times = width / from.widths[0]
-  if (Math.abs(width - from.widths[0]) <= RIM_FOLD_STEP / 2 + 1e-9) return { from, made: from }
+  if (Math.abs(width - stepAt(from.widths[0], rimFoldRange(now, last))) < 1e-6) return { from, made: from }
   return { from, made: { widths: from.widths.map(each => within(each * times, WIDTH)), bending: within(from.bending * times, BEND) } }
 }

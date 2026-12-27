@@ -1,5 +1,5 @@
 // Checks and fixes for closed meshes, used when a closed STL is uploaded (lib/upload) and by the tests.
-import { piecesMeet } from './thicken'
+import { pieceTests } from './thicken'
 
 // Edges that aren't used exactly once in each direction: 0 for a closed, consistently turned mesh.
 export function edgeProblems(indices: ArrayLike<number>) {
@@ -112,9 +112,19 @@ export function orientOpen(positions: ArrayLike<number>, indices: ArrayLike<numb
   return I
 }
 
-// Turns a closed mesh's faces so every edge is run once each way, and each piece faces outward. CAD exports sometimes
-// turn a few faces the wrong way, which would make a solid that slicers read as inside out in places. Returns null when
-// an edge isn't shared by exactly two faces, or when the faces can't agree (a one-sided surface).
+// Turns a closed mesh's faces so every edge is run once each way, and each piece faces out of what it encloses. CAD
+// exports sometimes turn a few faces the wrong way, which would make a solid that slicers read as inside out in places.
+// Returns null when an edge isn't shared by exactly two faces, or when the faces can't agree (a one-sided surface).
+//
+// A sealed hollow's wall is a piece too, and faces into the hollow: turned outward, the hollow would print filled. Which a
+// piece is depends on the innermost piece that closes it in on every side. With none, or with a hollow, it's a body. In a
+// body it's a hollow if the file has it facing the other way from that body. If the file doesn't, it still is, unless it
+// touches or overlaps a piece that shows it to be a body:
+//   - In a file that has hollows facing the other way, that's any piece that doesn't mostly lie in it. A post into a
+//     hollow's walls and a second hollow that opens into it can look alike, so there the file's word counts.
+//   - In a file that has none, it's the body around it, or a hollow that it mostly lies in. Some programs turn every piece
+//     outward, a hollow's wall too, so there the file's word says nothing.
+// So a file whose pieces face the right way comes out as it was, unless a solid lies wholly in another.
 export function orientClosed(positions: ArrayLike<number>, indices: ArrayLike<number>): Uint32Array<ArrayBuffer> | null {
   const I = Uint32Array.from(indices), faceCount = I.length / 3, n = positions.length / 3
   const { faces, open, crowded } = edgeUse(I, n)
@@ -149,45 +159,92 @@ export function orientClosed(positions: ArrayLike<number>, indices: ArrayLike<nu
     pieces.push(piece)
   }
   for (let f = 0; f < faceCount; f++) if (turn[f] < 0) { const b = I[f * 3 + 1]; I[f * 3 + 1] = I[f * 3 + 2]; I[f * 3 + 2] = b }
-  // Each piece faces out of the volume it encloses, or into it when it lies wholly inside an odd number of other pieces,
-  // as the inner wall of a sealed hollow does: turned outward, the hollow would print filled. A piece that meets another
-  // one overlaps it or lies against it, as two bodies exported together do, and isn't a hollow in it.
   const parts = pieces.map(piece => {
     const part = new Uint32Array(piece.length * 3)
     piece.forEach((f, i) => part.set(I.subarray(f * 3, f * 3 + 3), i * 3))
     return part
   })
-  const boxes = parts.map(part => boxOf(positions, part)), meet = piecesMeet(positions, parts)
-  pieces.forEach((piece, i) => {
-    const volume = signedVolume(positions, parts[i])
-    // Only a piece whose box holds this one's, with room on every side, can hold all of it.
-    const around = pieces.flatMap((_, j) => [0, 1, 2].every(a => boxes[j].low[a] < boxes[i].low[a] && boxes[i].high[a] < boxes[j].high[a]) ? [j] : [])
-    let depth = 0
-    if (around.length) {
-      // A point just inside the piece, behind its largest face. The face's own centre can lie flat against another
-      // body, and a ray from there counts that body's face as crossed or not by chance: a block lying under a plate
-      // opened inside out.
-      let best = piece[0], area = -1
-      for (const f of piece) {
-        const [nx, ny, nz] = faceNormal(positions, I, f), length = Math.hypot(nx, ny, nz)
-        if (length > area) { area = length; best = f }
-      }
-      const f = best * 3, [nx, ny, nz] = faceNormal(positions, I, best)
-      // The piece faces outward when its volume is positive, so inside is against its faces' normals; the step is a
-      // ten-thousandth of the face's size.
-      const step = area > 0 ? (volume < 0 ? 1 : -1) * 1e-4 / Math.sqrt(area) : 0
-      const x = (positions[I[f] * 3] + positions[I[f + 1] * 3] + positions[I[f + 2] * 3]) / 3 + nx * step
-      const y = (positions[I[f] * 3 + 1] + positions[I[f + 1] * 3 + 1] + positions[I[f + 2] * 3 + 1]) / 3 + ny * step
-      const z = (positions[I[f] * 3 + 2] + positions[I[f + 1] * 3 + 2] + positions[I[f + 2] * 3 + 2]) / 3 + nz * step
-      for (const j of around) if (inside(positions, I, pieces[j], x, y, z) && !meet(i, j)) depth++
-    }
-    if ((volume < 0) !== (depth % 2 === 1)) for (const f of piece) { const b = I[f * 3 + 1]; I[f * 3 + 1] = I[f * 3 + 2]; I[f * 3 + 2] = b }
+  const volumes = parts.map(part => signedVolume(positions, part)), boxes = parts.map(part => boxOf(positions, part))
+  const whole = boxOf(positions, I), gap = TOUCHING * Math.max(...[0, 1, 2].map(a => whole.high[a] - whole.low[a]))
+  const near = boxesNear(boxes, gap), { meet, faceAhead } = pieceTests(positions, parts, gap)
+  // Whether a piece faces outward in the file: the side most of its area is on there.
+  const outInFile = pieces.map((piece, i) => {
+    let kept = 0
+    for (const f of piece) kept += turn[f] * Math.hypot(...faceNormal(positions, I, f))
+    return kept >= 0 === volumes[i] >= 0
   })
+  const points = parts.map((): [number, number, number][] | null => null)
+  // The share of a piece's area that lies in another, touching it not included: where a piece lies flat against another's
+  // side from within, it isn't closed in there.
+  const shareIn = (piece: number, other: number) => {
+    const all = points[piece] ??= pointsBefore(positions, parts[piece], volumes[piece] < 0 ? -gap : gap), { low, high } = boxes[other]
+    let held = 0
+    for (const [x, y, z] of all) {
+      if (low[0] < x && x < high[0] && low[1] < y && y < high[1] && low[2] < z && z < high[2] && faceAhead(other, x, y, z) * volumes[other] > 0) held++
+    }
+    return held / all.length
+  }
+  const room = boxes.map(({ low, high }) => (high[0] - low[0]) * (high[1] - low[1]) * (high[2] - low[2]))
+  // The innermost piece that closes each one in, or -1. A tenth of it may stick out: a hollow whose thin wall crosses the
+  // outside in places, as in a coarse mesh, is still a hollow.
+  const around = pieces.map((_, i) => near[i].filter(j => room[j] > room[i]).sort((a, b) => room[a] - room[b]).find(j => shareIn(i, j) >= 0.9) ?? -1)
+  const facesOther = (i: number) => around[i] >= 0 && outInFile[i] !== outInFile[around[i]]
+  const hollowsTold = pieces.some((_, i) => facesOther(i))
+  // From the largest box in, so that whatever closes a piece in has been told before it. side: 1 a body, -1 a hollow, 0 not
+  // told yet.
+  const side = new Int8Array(pieces.length)
+  for (const i of pieces.map((_, k) => k).sort((a, b) => room[b] - room[a])) {
+    const showsBody = (j: number) => hollowsTold ? shareIn(j, i) <= 0.5 : j === around[i] || side[j] < 0 && shareIn(i, j) > 0.5
+    const hollow = around[i] >= 0 && side[around[i]] > 0 && (facesOther(i) || !near[i].some(j => showsBody(j) && meet(i, j)))
+    side[i] = hollow ? -1 : 1
+    if ((volumes[i] < 0) !== hollow) for (const f of pieces[i]) { const b = I[f * 3 + 1]; I[f * 3 + 1] = I[f * 3 + 2]; I[f * 3 + 2] = b }
+  }
   return I
 }
 
+// Pieces this near each other touch, as a share of the model's size: a face that lies flat on another at an angle ends up
+// a rounding error away from it. On a 100 mm model it's a thousandth of a millimeter.
+const TOUCHING = 1e-5
+
+// Fifty points spread evenly over some faces' area, each this far in front of its face.
+function pointsBefore(P: ArrayLike<number>, I: ArrayLike<number>, far: number) {
+  const areas = Array.from({ length: I.length / 3 }, (_, f) => Math.hypot(...faceNormal(P, I, f)))
+  const every = areas.reduce((sum, area) => sum + area, 0) / 50, points: [number, number, number][] = []
+  let passed = 0
+  areas.forEach((area, f) => {
+    passed += area
+    while (points.length < 50 && (points.length + 0.5) * every < passed) {
+      // Where on the face: a sequence that keeps filling the largest gap, folded over the diagonal into the triangle.
+      let u = points.length * 0.7548776662 % 1, v = points.length * 0.5698402910 % 1
+      if (u + v > 1) { u = 1 - u; v = 1 - v }
+      const [a, b, c] = [I[f * 3] * 3, I[f * 3 + 1] * 3, I[f * 3 + 2] * 3], normal = faceNormal(P, I, f)
+      const at = (k: number) => P[a + k] + u * (P[b + k] - P[a + k]) + v * (P[c + k] - P[a + k]) + normal[k] / area * far
+      points.push([at(0), at(1), at(2)])
+    }
+  })
+  return points
+}
+
+type Box = { low: number[]; high: number[] }
+// For each box, the others that come within the gap of it. The boxes are gone through from left to right, keeping those
+// that still reach the one at hand.
+function boxesNear(boxes: Box[], gap: number) {
+  const near = boxes.map((): number[] => [])
+  let open: number[] = []
+  for (const i of boxes.map((_, k) => k).sort((a, b) => boxes[a].low[0] - boxes[b].low[0])) {
+    const { low, high } = boxes[i]
+    open = open.filter(j => boxes[j].high[0] + gap >= low[0])
+    for (const j of open) {
+      const other = boxes[j]
+      if (other.low[1] - gap <= high[1] && low[1] - gap <= other.high[1] && other.low[2] - gap <= high[2] && low[2] - gap <= other.high[2]) { near[i].push(j); near[j].push(i) }
+    }
+    open.push(i)
+  }
+  return near
+}
+
 // The box around some faces.
-function boxOf(P: ArrayLike<number>, I: ArrayLike<number>) {
+function boxOf(P: ArrayLike<number>, I: ArrayLike<number>): Box {
   const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]
   for (let i = 0; i < I.length; i++) for (let a = 0; a < 3; a++) { const x = P[I[i] * 3 + a]; if (x < low[a]) low[a] = x; if (x > high[a]) high[a] = x }
   return { low, high }
@@ -198,27 +255,4 @@ function faceNormal(P: ArrayLike<number>, I: ArrayLike<number>, f: number): [num
   const a = I[f * 3] * 3, b = I[f * 3 + 1] * 3, c = I[f * 3 + 2] * 3
   const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], wx = P[c] - P[a], wy = P[c + 1] - P[a + 1], wz = P[c + 2] - P[a + 2]
   return [uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx]
-}
-
-// Whether a point is inside a closed piece: an odd number of its faces cross a ray from the point (Möller–Trumbore),
-// cast in a skewed direction so it doesn't run along an edge.
-function inside(P: ArrayLike<number>, I: ArrayLike<number>, piece: number[], x: number, y: number, z: number) {
-  const dx = 0.5773, dy = 0.6123, dz = 0.5402
-  let crossings = 0
-  for (const f of piece) {
-    const a = I[f * 3] * 3, b = I[f * 3 + 1] * 3, c = I[f * 3 + 2] * 3
-    const e1x = P[b] - P[a], e1y = P[b + 1] - P[a + 1], e1z = P[b + 2] - P[a + 2]
-    const e2x = P[c] - P[a], e2y = P[c + 1] - P[a + 1], e2z = P[c + 2] - P[a + 2]
-    const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x
-    const det = e1x * px + e1y * py + e1z * pz
-    if (Math.abs(det) < 1e-15) continue
-    const tx = x - P[a], ty = y - P[a + 1], tz = z - P[a + 2]
-    const u = (tx * px + ty * py + tz * pz) / det
-    if (u < 0 || u > 1) continue
-    const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x
-    const v = (dx * qx + dy * qy + dz * qz) / det
-    if (v < 0 || u + v > 1) continue
-    if ((e2x * qx + e2y * qy + e2z * qz) / det > 0) crossings++
-  }
-  return crossings % 2 === 1
 }

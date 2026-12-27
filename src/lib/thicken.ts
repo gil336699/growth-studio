@@ -265,9 +265,14 @@ export function solidCrossings(positions: Float32Array, indices: Uint32Array, li
   return { pairs: Math.min(pairs, limit), capped: pairs > limit, vertices: [...vertices] }
 }
 
-// Whether two pieces of a mesh meet anywhere, touching included, for pieces given as their faces' corners. Each piece's
-// tree is made when it is first asked about, and kept.
-export function piecesMeet(positions: ArrayLike<number>, pieces: Uint32Array[]) {
+// Whether two faces' boxes are farther than the gap apart, which takes far less time than the distance between the faces.
+const apart = (s: Triangle, t: Triangle, gap: number) => Math.min(s.a.x, s.b.x, s.c.x) - gap > Math.max(t.a.x, t.b.x, t.c.x) || Math.min(t.a.x, t.b.x, t.c.x) - gap > Math.max(s.a.x, s.b.x, s.c.x)
+  || Math.min(s.a.y, s.b.y, s.c.y) - gap > Math.max(t.a.y, t.b.y, t.c.y) || Math.min(t.a.y, t.b.y, t.c.y) - gap > Math.max(s.a.y, s.b.y, s.c.y)
+  || Math.min(s.a.z, s.b.z, s.c.z) - gap > Math.max(t.a.z, t.b.z, t.c.z) || Math.min(t.a.z, t.b.z, t.c.z) - gap > Math.max(s.a.z, s.b.z, s.c.z)
+
+// Two questions about the pieces of a mesh, given as their faces' corners. Each piece's tree is made when it is first
+// asked about, and kept.
+export function pieceTests(positions: ArrayLike<number>, pieces: Uint32Array[], gap: number) {
   const points = new BufferAttribute(Float32Array.from(positions), 3), trees = new Map<number, MeshBVH>()
   const treeOf = (piece: number) => {
     let tree = trees.get(piece)
@@ -276,12 +281,29 @@ export function piecesMeet(positions: ArrayLike<number>, pieces: Uint32Array[]) 
       geometry.setAttribute('position', points)
       geometry.setIndex(new BufferAttribute(pieces[piece].slice(), 1))
       trees.set(piece, tree = new MeshBVH(geometry, { maxLeafTris: 4 }))
+      // Its boxes grow by the gap, so that faces on either side of it are compared. The library's types call a box's
+      // six numbers an ArrayBuffer; they are a Float32Array on the tree itself.
+      tree.traverse((_depth, _isLeaf, bounds) => {
+        const box = bounds as unknown as Float32Array
+        for (let a = 0; a < 3; a++) { box[a] -= gap; box[a + 3] += gap }
+      })
     }
     return tree
   }
-  return (first: number, second: number) => treeOf(first).bvhcast(treeOf(second), new Matrix4(), {
-    intersectsTriangles: (a, b) => a.getArea() >= 1e-14 && b.getArea() >= 1e-14 && a.intersectsTriangle(b),
-  })
+  const ray = new Ray(new Vector3(), new Vector3(0.5773, 0.6123, 0.5402).normalize()), still = new Matrix4()
+  return {
+    // Whether two pieces come within the gap of each other. A face with no area seems to touch everything.
+    meet: (first: number, second: number) => treeOf(first).bvhcast(treeOf(second), still, {
+      intersectsTriangles: (a, b) => !apart(a, b, gap) && a.getArea() >= 1e-14 && b.getArea() >= 1e-14 && a.distanceToTriangle(b) <= gap,
+    }),
+    // Which way the first face faces that a ray from a point meets in a piece: 1 away from the point, -1 towards it, 0
+    // if there is none. The ray is skewed, so it doesn't run along an edge.
+    faceAhead: (piece: number, x: number, y: number, z: number) => {
+      ray.origin.set(x, y, z)
+      const normal = treeOf(piece).raycastFirst(ray, DoubleSide)?.face?.normal
+      return normal ? Math.sign(normal.dot(ray.direction)) : 0
+    },
+  }
 }
 
 // The faces near `zone` (face numbers) that pass through one of its faces, as [zone face, other face, length of the line

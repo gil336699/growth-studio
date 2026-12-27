@@ -92,7 +92,8 @@ describe('a file that can’t be read says what is wrong with it and what to do'
   })
 
   it('but reads a binary STL that has all its triangles, whatever its header and its last bytes', () => {
-    for (const words of ['', 'solid Part 1', 'COLOR=abcd']) for (const more of [-2, -1, 0, 1, 7, 60]) {
+    // A header can also name a facet or an end, as a text file does.
+    for (const words of ['', 'solid Part 1', 'COLOR=abcd', 'solid by Facet, 12 facets, endsolid']) for (const more of [-2, -1, 0, 1, 7, 60]) {
       const file = new Uint8Array(box.byteLength + more)
       file.set(new Uint8Array(box, 0, Math.min(box.byteLength, file.length)))
       file.set(new TextEncoder().encode(words))
@@ -100,12 +101,10 @@ describe('a file that can’t be read says what is wrong with it and what to do'
       expect(model.triangleCount, about).toBe(12)
       expect(model.dimensions.toArray(), about).toEqual([30, 20, 10])
     }
-    // Its size fits its count, so a header that also names a facet doesn't make it text.
+    // With three bytes missing, the last triangle's own numbers are.
     const facets = box.slice(0)
     new Uint8Array(facets).set(new TextEncoder().encode('solid by Facet, 12 facets, endsolid'))
-    expect(why(facets)).toBe('read')
-    // With three bytes missing, the last triangle's own numbers are.
-    expect(why(box.slice(0, box.byteLength - 3))).toBe('It is cut short: only 11 of its 12 triangles are there. Export or download it again.')
+    for (const file of [box, facets]) expect(why(file.slice(0, file.byteLength - 3))).toBe('It is cut short: only 11 of its 12 triangles are there. Export or download it again.')
   })
 
   it('for an OBJ', () => {

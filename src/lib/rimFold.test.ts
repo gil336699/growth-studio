@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RIM_FOLD_RANGE, rimFoldRange, scaleRimFolds, type RimFold, type RimFolds } from './rimFold'
+import { RIM_FOLD_RANGE, RIM_FOLD_STEP, rimFoldAt, rimFoldRange, scaleRimFolds, type RimFold, type RimFolds } from './rimFold'
 
 describe('Rim fold size', () => {
   // Bloom: six lobes with a narrow ruffle over them.
@@ -35,6 +35,26 @@ describe('Rim fold size', () => {
     const away = scaleRimFolds(design, 0.24)
     expect(away.made.widths[0]).toBe(0.24)
     expect(scaleRimFolds(away.made, 0.25, away).made).toEqual(design)
+  })
+
+  it('moves by one step with each arrow key, and comes back to the start, wherever that lies', () => {
+    // Half-way between two steps, just beside one, on one, and beyond both ends of the usual range.
+    for (const start of [0.125, 0.135, 0.1249, 0.2549, 0.2, 0.043, 0.05, 0.3551, 0.505, 0.8]) for (const by of [1, -1] as const) {
+      const design: RimFold = { widths: [start, start / 3], bending: 0.065 }
+      let last: RimFolds | null = null, now = design
+      // A range input reports the step it stands on once more after a key, when that isn't the very value it was given.
+      const press = (way: number) => {
+        const [low, high] = rimFoldRange(now, last), at = rimFoldAt(now, last), to = Number((at + way * RIM_FOLD_STEP).toFixed(9))
+        if (to < low - 1e-9 || to > high + 1e-9) return at
+        for (let time = 0; time < 2; time++) { last = scaleRimFolds(now, time ? rimFoldAt(now, last) : to, last); now = last.made }
+        expect(rimFoldAt(now, last), `${start}: from ${at} to ${to}`).toBeCloseTo(to, 9)
+        return to
+      }
+      const steps = [by, by, by, -by, -by, -by, -by, -by, by, by], seen = steps.map(press)
+      expect(new Set(seen).size, `${start}: ${seen}`).toBeGreaterThan(3)
+      while (Math.abs(rimFoldAt(now, last) - rimFoldAt(design)) > 1e-9) press(Math.sign(rimFoldAt(design) - rimFoldAt(now, last)))
+      expect(now, `${start}`).toBe(design)
+    }
   })
 
   it('starts from the new design when something else changed it', () => {
