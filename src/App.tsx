@@ -405,7 +405,8 @@ export function App() {
   const chooseView = (next: DiskView) => {
     setView(next)
     if (next === 'cells' || next === 'fans') sheetLines.current = next
-    if (next !== 'smooth' && shownSolid) {
+    // Also while the solid is still being made, or gone for as long as the model grows: it would cover the lines later.
+    if (next !== 'smooth' && (solidOn || closedOn) && solidWanted) {
       setSolidAside(true)
       setNotice('The mesh without its print solid. Choose Surface to see the solid again.')
     } else if (next === 'smooth' && solidAside) {
@@ -1363,7 +1364,7 @@ export function App() {
               title={thickness.smooth === 'off' ? 'Choose Light or Strong first. Without smoothing, sharp edges stay as they are.'
                 : !smoothPasses ? `This surface has grown too large to smooth, so its edges stay as they are.`
                   : sharpCount === 0 ? `This shape has no edges that bend more than ${thickness.sharpAngle}° where it hasn't grown, so there is nothing to bevel. Lower Sharp edge angle to find softer ones.`
-                    : `${sharpCount === null ? 'Some edges may bend' : `${sharpCount.toLocaleString()} mesh ${sharpCount === 1 ? 'edge bends' : 'edges bend'}`} more than ${thickness.sharpAngle}° in the starting shape where it hasn't grown, such as the edge around a flat bottom. At 0% they stay sharp, so a print sits flat on the bed. Higher values round them more; 100% is as smooth as the rest of the surface.${sharpCount === null ? ' The count shows when growth pauses.' : ''}`}
+                    : `${sharpCount === null ? 'Some edges may bend' : `${sharpCount.toLocaleString()} mesh ${sharpCount === 1 ? 'edge bends' : 'edges bend'}`} more than ${thickness.sharpAngle}° in the starting shape where it hasn't grown, such as the edge around a flat bottom. At 0% they stay sharp, so smoothing doesn't round the edge a print stands on. Higher values round them more; 100% is as smooth as the rest of the surface.${sharpCount === null ? ' The count shows when growth pauses.' : ''}`}
               onChange={bevel => changeThickness({ bevel })} />
             {(canEdges || edgeChoices.length > 0) && <div className="group-field edge-choices"><span>Edges</span>
               {!edgeChoices.length && <p className="hint">Choose loops of the starting shape's edges with the Edges tool (D) above the 3D view, to keep them sharp or round them on the print.</p>}

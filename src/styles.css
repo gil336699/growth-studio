@@ -492,7 +492,8 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   .placing-bar { justify-content: space-between; flex-wrap: nowrap; border-radius: 22px; }
   /* The status and the scrubber each get a full line. */
   .timeline-head, .timeline-controls { flex-wrap: wrap; }
-  .timeline-status { order: 5; flex-basis: 100%; padding: 4px 4px 0; }
+  /* Room for two lines, so a longer status doesn't push the scrubber down under the finger. */
+  .timeline-status { order: 5; flex-basis: 100%; min-height: 34px; padding: 4px 4px 0; -webkit-box-pack: center; }
   .timeline-scrub { flex: 1 1 100%; }
   .timeline-readout { flex: 1; text-align: left; }
 }
