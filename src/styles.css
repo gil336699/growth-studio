@@ -483,6 +483,9 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   .viewport-bar-row > .floating-bar::-webkit-scrollbar { display: none; }
   .viewport-bar-row > .floating-bar > * { flex: none; }
   .viewport-bar-row > .floating-bar button { padding: 0 10px; }
+  /* Close together, so the bar fits a phone with the 16 px text of touch screens. */
+  .viewport-bar-row > .view-bar button { padding: 0 8px; }
+  .viewport-bar-row > .view-bar select { padding: 0 20px 0 9px; background-position: right 7px center; }
   /* A bar below it wraps. Its sliders share the first line. */
   .bar-slider { flex: 1 1 84px; width: auto; min-width: 0; }
   .brush-bar > button { margin-left: auto; }
@@ -512,9 +515,17 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   .floating-bar.brush-bar, .floating-bar.print-bar { row-gap: 12px; }
 }
 
+/* An iPhone zooms the page in when a field or a menu with smaller text is tapped, and leaves it so. An iPad doesn't. */
+@media (pointer: coarse) and (max-width: 599px), (pointer: coarse) and (max-height: 599px) {
+  select, input:not([type='range'], [type='checkbox'], [type='file']) { font-size: 16px; }
+  .phase-chip .number-input { width: 88px; }
+}
+
 /* On the narrowest phones the gesture hint would take two lines over the model; the field key stays. */
 @media (max-width: 380px) {
   .view-caption > span:first-child { display: none; }
+  .viewport-bar-row > .view-bar { gap: 0; }
+  .viewport-bar-row > .view-bar button { padding: 0 7px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -203,6 +203,8 @@ export function createDiskSession(disk: GrowingDisk, options: {
     get stepStatus() { return core ? core.stepStatus : mirror!.stats.stepStatus },
     get canGrow() { return core ? core.canGrow : mirror!.stats.canGrow },
     get canUndoBrush() { return core ? core.canUndoBrush : mirror!.stats.canUndoBrush },
+    // What is painted, until the model has moved to the worker, which keeps it from then on.
+    get paint() { return core ? core.paint : null },
     get openRims() { return core ? core.openRims : mirror!.openRims },
     get layers(): GrowthLayer[] { return core ? core.layers : structuredClone(mirror!.layers) },
     get initialOverlap() { return core ? core.initialOverlap : mirror!.initialOverlap },

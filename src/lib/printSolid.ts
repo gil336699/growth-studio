@@ -60,9 +60,12 @@ function makeSheet(mesh: PrintMesh, scale: number | null, settings: SheetSetting
   const sheet = printSheet(mesh.positions, mesh.indices, { passes, creases, bevel, keep: plan?.keep, rounds: plan?.rounds })
   const build = (mm: number) => sheetSolid(sheet, { wall: wall / mm, roundness: RIM_ROUNDNESS[rim], shift, tolerance: ROUND_TOLERANCE / mm, sharpAngle })
   if (scale !== null) { const solid = build(scale); return { solid, mmPerUnit: scale, plan, skipped: solid.skipped } }
-  // The default disk is scaled so the solid itself has the chosen longest side; it has no Edges choices.
-  let mmPerUnit = printScale(mesh.positions, null, size), solid = build(mmPerUnit)
-  for (let pass = 0; pass < 2; pass++) { mmPerUnit = printScale(solid.positions, null, size); solid = build(mmPerUnit) }
+  // The default disk is scaled so the solid itself has the chosen longest side; it has no Edges choices. The wall adds the
+  // same few millimeters at any scale, so each pass takes off what the last solid had too much. Scaling the solid instead
+  // changed the wall's share too, and left a 10 mm disk with a 5 mm wall 0.7 mm too long.
+  const longest = (P: ArrayLike<number>) => size / printScale(P, null, size), long = longest(sheet.positions)
+  let mmPerUnit = size / long, solid = build(mmPerUnit)
+  for (let pass = 0; pass < 2; pass++) { mmPerUnit += (size - mmPerUnit * longest(solid.positions)) / long; solid = build(mmPerUnit) }
   return { solid, mmPerUnit, plan, skipped: solid.skipped }
 }
 

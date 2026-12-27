@@ -10,6 +10,13 @@ import type { Solid } from './thicken'
 
 export type ClosedSolid = Solid & { capArea: number; skipped: Skipped }
 
+// How far up Flat base may cut a shape of this height, in mm: up to about a quarter of it. A shape under 4 mm tall gets finer
+// steps: 0.5 to 1 mm, whatever the height, cut a 1 mm shape away completely.
+export function baseCutRange(height: number): { min: number; max: number; step: number } {
+  const quarter = height / 4
+  return quarter >= 1 ? { min: 0.5, max: Math.round(quarter * 2) / 2, step: 0.5 } : { min: 0.1, max: Math.max(0.1, Math.floor(quarter * 10 + 1e-6) / 10), step: 0.1 }
+}
+
 // passes: Loop subdivision passes (0 leaves the surface as it grew). keep: edges kept fully sharp whatever the bevel.
 // rounds: loops to round, as edges of the grown surface, with radii in model units; tolerance: how far the rounds'
 // facets may stray from a true circle, in model units; sharpAngle: an edge within a round's reach that bends more than

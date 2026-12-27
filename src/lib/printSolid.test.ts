@@ -11,7 +11,8 @@ import { latheTriangles, stl } from './testStl'
 import { facingSign, printScale, RIM_ROUNDNESS, WALL_SHIFT } from './thicken'
 
 // The print solid the worker makes (lib/printSolid.worker) is the one the page made itself in 0.18.0, bit for bit, and
-// so is the one the page makes when the worker can't start. onThePage is App's makeSolid and makeClosed as they were.
+// so is the one the page makes when the worker can't start. onThePage is App's makeSolid and makeClosed as they were, but
+// for the default disk's scale, which could miss the longest side asked for until 0.21.0.
 
 type Disk = PrintMesh
 const keptCreases = (disk: Disk, angle: number) => ungrownEdges(sharpEdges(disk.referencePositions, disk.indices, angle), disk.localGrowth)
@@ -27,8 +28,9 @@ function onThePage(request: PrintRequest) {
     const sheet = printSheet(disk.positions, disk.indices, { passes, creases, bevel, keep: plan?.keep, rounds: plan?.rounds })
     const build = (scale: number) => sheetSolid(sheet, { wall: wallMm / scale, roundness: RIM_ROUNDNESS[rim], shift, tolerance: ROUND_TOLERANCE / scale, sharpAngle })
     if (input) { const solid = build(input.scale); return { solid, mmPerUnit: input.scale, plan, skipped: solid.skipped } }
-    let mmPerUnit = printScale(disk.positions, null, size), solid = build(mmPerUnit)
-    for (let pass = 0; pass < 2; pass++) { mmPerUnit = printScale(solid.positions, null, size); solid = build(mmPerUnit) }
+    const long = size / printScale(sheet.positions, null, size)
+    let mmPerUnit = size / long, solid = build(mmPerUnit)
+    for (let pass = 0; pass < 2; pass++) { mmPerUnit += (size - mmPerUnit * (size / printScale(solid.positions, null, size))) / long; solid = build(mmPerUnit) }
     return { solid, mmPerUnit, plan, skipped: solid.skipped }
   }
   const { smooth, bevel, sharpAngle: angle, flatBase: flat, cut: cutMm, choices } = request.settings
@@ -178,6 +180,17 @@ describe('print solid in a worker', () => {
     expect(moved.every(buffer => buffer.byteLength === 0)).toBe(true)
     if (request.kind === 'sheet' && cards && Object.values(cards).includes('rounded')) expect(reply.print.solid.groups).toBeInstanceOf(Uint32Array)
   }, 30_000)
+
+  it('makes the default disk as long as it was asked to be, however thick its wall', () => {
+    const disk = createGrowingDisk(), { positions, indices, referencePositions, localGrowth } = disk
+    // Turned a little, so that no two of its points are farthest out at once.
+    const mesh = { positions: positions.map((x, i, P) => i % 3 === 1 ? 0.1 * P[i - 1] : x), indices, referencePositions, localGrowth }
+    for (const size of [10, 30, 100]) for (const wall of [0.4, 5]) for (const smooth of ['off', 'light'] as const) {
+      const { solid, mmPerUnit } = makePrint({ kind: 'sheet', mesh, scale: null, settings: { ...SHEET, wall, size, smooth } })
+      const along = [0, 1, 2].map(axis => { const x = solid.positions.filter((_, i) => i % 3 === axis); return Math.max(...x) - Math.min(...x) })
+      expect(Math.max(...along) * mmPerUnit, `${size} mm, wall ${wall}, smoothing ${smooth}`).toBeCloseTo(size, 3)
+    }
+  })
 
   it('says what went wrong when a print can\'t be made, instead of failing without a word', () => {
     // A mesh without its triangles: making its print throws.

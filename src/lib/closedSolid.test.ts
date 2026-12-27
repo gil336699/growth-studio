@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createGrowingDisk } from '../physics/growingDisk'
 import { readGrowthStl } from '../physics/growthStl'
 import { findBorders } from './borders'
-import { closedSolid } from './closedSolid'
+import { baseCutRange, closedSolid } from './closedSolid'
 import { sharpEdges } from './smoothSheet'
 import { latheTriangles, stl } from './testStl'
 
@@ -196,4 +196,18 @@ describe('rounds on the print', () => {
     const solid = closedSolid(can.positions, can.indices, { passes: 1, creases, rounds: [{ edges: creases.slice(0, 8), radius: 2 }] })
     expect(solid.skipped).toEqual([{ loop: 0, problem: 'not a loop' }])
   })
+})
+
+it('cuts about a quarter off the bottom at most, however small the shape', () => {
+  // A 1 mm cube used to be cut 1 mm up, so nothing was left, and the page called that a closed solid.
+  expect(baseCutRange(30)).toEqual({ min: 0.5, max: 7.5, step: 0.5 })
+  expect(baseCutRange(4)).toEqual({ min: 0.5, max: 1, step: 0.5 })
+  expect(baseCutRange(3)).toEqual({ min: 0.1, max: 0.7, step: 0.1 })
+  for (const size of [0.4, 1, 1.2, 2, 3, 3.9, 4, 5, 20]) {
+    const { positions, indices } = cube(size), { min, max } = baseCutRange(size)
+    expect(max, `${size} mm`).toBeGreaterThanOrEqual(min)
+    expect(max, `${size} mm`).toBeLessThanOrEqual(Math.max(0.1, size * 0.3))
+    const cut = closedSolid(positions, indices, { passes: 0, cut: max })
+    expect(cut.capArea, `${size} mm`).toBeCloseTo(size * size, 5)
+  }
 })

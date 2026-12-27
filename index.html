@@ -7,6 +7,24 @@
     <title>Growth Studio</title>
     <!-- No icon yet: an empty one stops the browser asking for /favicon.ico, which 404s. -->
     <link rel="icon" href="data:,">
+    <style>
+      /* Until the app is here, which takes a while on a slow connection. A quick start never shows it. */
+      .starting { position: fixed; inset: 0; display: grid; place-content: center; margin: 0; padding: 24px; text-align: center; font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: var(--label, CanvasText); animation: starting .3s .4s both; }
+      @keyframes starting { from { opacity: 0; } }
+    </style>
+    <script>
+      // A script that never arrives, or that an old browser can't read, would leave "Loading" up for good. A page kept by
+      // the browser also asks for files that are gone once a new version is live.
+      addEventListener('error', () => {
+        const say = () => { const text = document.querySelector('.starting'); if (text) text.textContent = 'Growth Studio didn’t load. Check your connection and reload the page. If that doesn’t help, update your browser.' }
+        if (document.readyState === 'loading') addEventListener('DOMContentLoaded', say)
+        else say()
+      }, true)
+    </script>
   </head>
-  <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
+  <body>
+    <div id="root"><p class="starting" role="status">Loading Growth Studio…</p></div>
+    <noscript><style>#root { display: none; }</style><p class="starting">Growth Studio needs JavaScript. Turn it on for this page, then reload it.</p></noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
 </html>

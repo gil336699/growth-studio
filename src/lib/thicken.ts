@@ -296,12 +296,13 @@ export function pieceTests(positions: ArrayLike<number>, pieces: Uint32Array[], 
     meet: (first: number, second: number) => treeOf(first).bvhcast(treeOf(second), still, {
       intersectsTriangles: (a, b) => !apart(a, b, gap) && a.getArea() >= 1e-14 && b.getArea() >= 1e-14 && a.distanceToTriangle(b) <= gap,
     }),
-    // Which way the first face faces that a ray from a point meets in a piece: 1 away from the point, -1 towards it, 0
-    // if there is none. The ray is skewed, so it doesn't run along an edge.
-    faceAhead: (piece: number, x: number, y: number, z: number) => {
+    // How many times a piece goes round a point: 0 outside it, 1 or -1 inside, by the way it faces, and more where it
+    // overlaps itself. Counted along a ray, which is skewed, so it doesn't run along an edge.
+    around: (piece: number, x: number, y: number, z: number) => {
       ray.origin.set(x, y, z)
-      const normal = treeOf(piece).raycastFirst(ray, DoubleSide)?.face?.normal
-      return normal ? Math.sign(normal.dot(ray.direction)) : 0
+      let times = 0
+      for (const hit of treeOf(piece).raycast(ray, DoubleSide)) times += Math.sign(hit.face!.normal.dot(ray.direction))
+      return times
     },
   }
 }

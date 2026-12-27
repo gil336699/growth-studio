@@ -124,7 +124,7 @@ describe('orientClosed', () => {
   })
 
   it('turns a body loose in a hollow outward again', () => {
-    for (const over of [[false, false, false], [true, false, true], [false, true, false]]) {
+    for (const over of [[false, false, false], [true, false, true], [false, true, false], [false, true, true]]) {
       const [outer, hollow, core] = volumes([ball(1), ball(0.6), ball(0.3)], over)
       expect(outer).toBeGreaterThan(3)
       expect(hollow).toBeCloseTo(-outer * 0.6 ** 3, 4)
@@ -146,6 +146,15 @@ describe('orientClosed', () => {
   const onCorner = tilted(placed(box(), [2, 2, 2], [-1, -1, -1])), top = Math.max(...onCorner.positions.filter((_, i) => i % 3 === 2))
   // A ball whose points are moved in and out by up to 1.5% of its radius.
   const rough = (radius: number, seed: number) => { const { positions, indices } = ball(radius, 3); return { positions: positions.map((x, i) => x * (1 + 0.015 * Math.sin(Math.floor(i / 3) * 78.233 + seed))), indices } }
+  // Two blocks that overlap, and a room through both that is larger than the second.
+  const blocks: [Body, number][] = [outside, [block([8, 8, 8], [8, 1, 1]), 1]], through: [Body, number] = [block([13, 6.6, 6.6], [2, 1.7, 1.7]), -1]
+  // A ring from the outline of its section, which is centred on a circle of radius 30. Reading a file scales it to 1.
+  const ring = (points: number[][]): Body => {
+    const { positions, indices } = readGrowthStl(stl(latheTriangles([...points, points[0]].map(([x, z]) => [30 + x, z]))), 'ring.stl'), radius = 30 + Math.max(...points.map(([x]) => x))
+    return tilted({ positions: Array.from(positions, x => x * radius), indices: Array.from(indices) })
+  }
+  // An outline that goes round twice, 10 and then 6 from its middle, so that the body overlaps itself there.
+  const twice = [10, 6].flatMap(r => Array.from({ length: 12 }, (_, k) => [r * Math.cos(k * Math.PI / 6), r * Math.sin(k * Math.PI / 6)]))
   const assemblies: Record<string, [Body, number][]> = {
     'a post into the floor and the ceiling of a hollow': [outside, hollow, [block([1, 1, 8.8], [4, 4, 0.6]), 1]],
     'a post from the floor to the ceiling of a hollow': [outside, hollow, [block([1, 1, 8], [4, 4, 1]), 1]],
@@ -155,6 +164,12 @@ describe('orientClosed', () => {
     'rooms that open into each other': [outside, [block([4, 4, 4], [1, 1, 1]), -1], [block([4, 4, 4], [4, 4, 4]), -1]],
     'a rod inside a block, through two small rooms': [outside, [block([2, 2, 2], [4, 4, 1.5]), -1], [block([2, 2, 2], [4, 4, 6]), -1], [block([1, 1, 9], [4.5, 4.5, 0.5]), 1]],
     'a hollow whose thin wall crosses the outside in places': [[rough(1, 0), 1], [rough(0.98, 2), -1]],
+    'a room through two blocks': [...blocks, through],
+    'a part loose in a room through two blocks': [...blocks, through, [block([1.5, 1.5, 1.5], [11, 4, 4]), 1]],
+    'a room through two blocks that lie loose in another room': [[block([30, 30, 30], [-6, -10, -10]), 1], [block([28, 28, 28], [-5, -9, -9]), -1], ...blocks, through],
+    'a rod inside a block, through a room through two blocks': [...blocks, [block([13, 3, 3], [2, 3.5, 3.5]), -1], [block([1, 1, 9], [4.5, 4.5, 0.5]), 1]],
+    'a hollow block that stands on the floor of a hollow': [outside, hollow, [block([4, 4, 4], [3, 3, 1]), 1], [block([3, 3, 3], [3.5, 3.5, 1.5]), -1]],
+    'a channel beside where a ring overlaps itself': [[ring(twice), 1], [ring([[-8.5, -0.5], [-7.5, -0.5], [-7.5, 0.5], [-8.5, 0.5]]), -1]],
     'a peg whose end lies in the side of a block': [outside, [block([1, 1, 6], [4, 4, 4]), 1]],
     // Straight ones, 0.00005 of 10 apart: the boxes around their faces don't overlap.
     'a peg that ends a hair from the side of a block': [[placed(box(), [10, 10, 10], [0, 0, 0]), 1], [placed(box(), [1, 1, 6], [4, 4, 3.99995]), 1]],
@@ -169,9 +184,10 @@ describe('orientClosed', () => {
   })
 
   it('finds the hollows in a file that has every piece facing outward', () => {
-    // Not a rod inside a block, which looks like a hollow itself, nor the thin wall: a part may touch the outside too.
-    const told = Object.entries(assemblies).filter(([name]) => !/rod inside|thin wall/.test(name))
-    expect(told).toHaveLength(9)
+    // Not a rod inside a block, which looks like a hollow itself, nor the thin wall, as a part may touch the outside too, nor
+    // a room through two blocks: a part may lie across both.
+    const told = Object.entries(assemblies).filter(([name]) => !/rod inside|thin wall|two blocks/.test(name))
+    expect(told).toHaveLength(11)
     for (const [name, pieces] of told) {
       expect(volumes(pieces.map(([body]) => body), pieces.map(() => false)).map(Math.sign), name).toEqual(pieces.map(([, side]) => side))
     }
@@ -181,6 +197,17 @@ describe('orientClosed', () => {
     const beside = (body: Body) => placed(body, [1, 1, 1], [30, 0, 0]), part = block([3, 3, 3], [4, 4, 1])
     const pieces = [outside[0], hollow[0], beside(outside[0]), beside(hollow[0]), beside(part)]
     expect(volumes(pieces, [false, true, false, false, false]).map(Math.sign)).toEqual([1, -1, 1, -1, 1])
+  })
+
+  it('finds a hollow that faces outward near one that faces the right way, or in a part that stands in one', () => {
+    const near = [outside[0], block([4, 4, 4], [1, 1, 1]), block([2, 2, 2], [5.5, 4, 4])]
+    expect(volumes(near, [false, true, false]).map(Math.sign)).toEqual([1, -1, -1])
+    const standing = [outside[0], hollow[0], block([4, 4, 4], [3, 3, 1]), block([3, 3, 3], [3.5, 3.5, 1.5])]
+    expect(volumes(standing, [false, true, false, false]).map(Math.sign)).toEqual([1, -1, 1, -1])
+  })
+
+  it('turns back a thin-walled ball that is inside out beside a larger body that faces the right way', () => {
+    expect(volumes([placed(box(), [3, 3, 3], [5, 0, 0]), rough(1, 0), rough(0.98, 2)], [false, true, false]).map(Math.sign)).toEqual([1, 1, -1])
   })
 
   it('takes a piece to face the way most of its area does in the file', () => {

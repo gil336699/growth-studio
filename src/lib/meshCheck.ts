@@ -116,15 +116,16 @@ export function orientOpen(positions: ArrayLike<number>, indices: ArrayLike<numb
 // exports sometimes turn a few faces the wrong way, which would make a solid that slicers read as inside out in places.
 // Returns null when an edge isn't shared by exactly two faces, or when the faces can't agree (a one-sided surface).
 //
-// A sealed hollow's wall is a piece too, and faces into the hollow: turned outward, the hollow would print filled. Which a
-// piece is depends on the innermost piece that closes it in on every side. With none, or with a hollow, it's a body. In a
-// body it's a hollow if the file has it facing the other way from that body. If the file doesn't, it still is, unless it
-// touches or overlaps a piece that shows it to be a body:
-//   - In a file that has hollows facing the other way, that's any piece that doesn't mostly lie in it. A post into a
-//     hollow's walls and a second hollow that opens into it can look alike, so there the file's word counts.
+// A sealed hollow's wall is a piece too, and faces into the hollow: turned outward, the hollow would print filled. The file's
+// word counts first: a piece that faces the other way from the solid is a hollow if what lies around it is solid, in one
+// body or in several that overlap. Any other piece is a body, unless a single body closes it in on every side. Then it is
+// a hollow that the file has facing outward, if it doesn't touch or overlap a piece that shows it to be a body:
+//   - In a file that has hollows, that's any piece that doesn't mostly lie in it. A post into a hollow's walls and a second
+//     hollow that opens into it can look alike, so there the file's word counts.
 //   - In a file that has none, it's the body around it, or a hollow that it mostly lies in. Some programs turn every piece
 //     outward, a hollow's wall too, so there the file's word says nothing.
-// So a file whose pieces face the right way comes out as it was, unless a solid lies wholly in another.
+// So a file whose pieces face the right way comes out as it was, unless a solid lies wholly in another, or over a tenth of
+// a hollow's wall comes out through the outside.
 export function orientClosed(positions: ArrayLike<number>, indices: ArrayLike<number>): Uint32Array<ArrayBuffer> | null {
   const I = Uint32Array.from(indices), faceCount = I.length / 3, n = positions.length / 3
   const { faces, open, crowded } = edgeUse(I, n)
@@ -166,36 +167,55 @@ export function orientClosed(positions: ArrayLike<number>, indices: ArrayLike<nu
   })
   const volumes = parts.map(part => signedVolume(positions, part)), boxes = parts.map(part => boxOf(positions, part))
   const whole = boxOf(positions, I), gap = TOUCHING * Math.max(...[0, 1, 2].map(a => whole.high[a] - whole.low[a]))
-  const near = boxesNear(boxes, gap), { meet, faceAhead } = pieceTests(positions, parts, gap)
-  // Whether a piece faces outward in the file: the side most of its area is on there.
-  const outInFile = pieces.map((piece, i) => {
+  const near = boxesNear(boxes, gap), { meet, around: times } = pieceTests(positions, parts, gap)
+  const inside = (piece: number, [x, y, z]: Point) => {
+    const { low, high } = boxes[piece]
+    return low[0] < x && x < high[0] && low[1] < y && y < high[1] && low[2] < z && z < high[2] && times(piece, x, y, z) * volumes[piece] > 0
+  }
+  // Points spread over a piece, just outside it. Touching isn't lying in: where a piece lies flat against another's side
+  // from within, those points are outside both.
+  const made = parts.map((): Point[] | null => null)
+  const pointsOf = (piece: number) => made[piece] ??= pointsBefore(positions, parts[piece], volumes[piece] < 0 ? -gap : gap)
+  // Whether at least this share of a piece's area passes a test, given up as soon as the answer is certain.
+  const share = (piece: number, least: number, test: (point: Point) => boolean) => {
+    const points = pointsOf(piece), needed = Math.ceil(least * points.length - 1e-9)
+    let left = points.length, passed = 0
+    for (const point of points) {
+      if (test(point)) passed++
+      if (passed >= needed) return true
+      if (passed + --left < needed) return false
+    }
+    return false
+  }
+  const mostlyIn = (piece: number, other: number) => share(piece, 0.51, point => inside(other, point))
+  // Whether one piece closes another in on every side. A tenth may stick out: a hollow whose thin wall crosses the outside
+  // in places, as in a coarse mesh, is still a hollow.
+  const closes = (other: number, piece: number) => share(piece, 0.9, point => inside(other, point))
+  // Which way each piece faces in the file, 1 outward: the side most of its area is on there. The volumes with these signs
+  // add up to what is solid, or to less than nothing in a file turned inside out as a whole.
+  const inFile = pieces.map((piece, i) => {
     let kept = 0
     for (const f of piece) kept += turn[f] * Math.hypot(...faceNormal(positions, I, f))
-    return kept >= 0 === volumes[i] >= 0
+    return kept >= 0 === volumes[i] >= 0 ? 1 : -1
   })
-  const points = parts.map((): [number, number, number][] | null => null)
-  // The share of a piece's area that lies in another, touching it not included: where a piece lies flat against another's
-  // side from within, it isn't closed in there.
-  const shareIn = (piece: number, other: number) => {
-    const all = points[piece] ??= pointsBefore(positions, parts[piece], volumes[piece] < 0 ? -gap : gap), { low, high } = boxes[other]
-    let held = 0
-    for (const [x, y, z] of all) {
-      if (low[0] < x && x < high[0] && low[1] < y && y < high[1] && low[2] < z && z < high[2] && faceAhead(other, x, y, z) * volumes[other] > 0) held++
-    }
-    return held / all.length
-  }
-  const room = boxes.map(({ low, high }) => (high[0] - low[0]) * (high[1] - low[1]) * (high[2] - low[2]))
-  // The innermost piece that closes each one in, or -1. A tenth of it may stick out: a hollow whose thin wall crosses the
-  // outside in places, as in a coarse mesh, is still a hollow.
-  const around = pieces.map((_, i) => near[i].filter(j => room[j] > room[i]).sort((a, b) => room[a] - room[b]).find(j => shareIn(i, j) >= 0.9) ?? -1)
-  const facesOther = (i: number) => around[i] >= 0 && outInFile[i] !== outInFile[around[i]]
-  const hollowsTold = pieces.some((_, i) => facesOther(i))
-  // From the largest box in, so that whatever closes a piece in has been told before it. side: 1 a body, -1 a hollow, 0 not
-  // told yet.
+  const room = volumes.map(Math.abs), out = inFile.reduce((sum, way, i) => sum + way * room[i], 0) >= 0 ? 1 : -1
+  // The innermost piece that closes each one in by itself, or -1. Where a hollow runs through several bodies, what is in
+  // it can lie in one of those too: the hollow counts then, being cut out of them.
+  const around = pieces.map((_, i) => {
+    const larger = near[i].filter(j => room[j] > room[i]).sort((a, b) => room[a] - room[b]), hollows = larger.filter(j => inFile[j] !== out)
+    return larger.find(j => closes(j, i) && (inFile[j] !== out || hollows.every(hollow => mostlyIn(j, hollow) || !closes(hollow, i)))) ?? -1
+  })
+  const facesOther = (i: number) => around[i] >= 0 && inFile[i] !== inFile[around[i]]
+  // Hollows that run through several bodies, none of which closes them in alone.
+  const throughBodies = pieces.map((_, i) => inFile[i] !== out && !(around[i] >= 0 && inFile[around[i]] === out)
+    && share(i, 0.9, point => near[i].some(j => inFile[j] === out && inside(j, point) && (around[i] < 0 || mostlyIn(j, around[i])))))
+  const hollowsTold = pieces.some((_, i) => throughBodies[i] || facesOther(i))
+  // From the largest in, so that whatever closes a piece in has been told before it. side: 1 a body, -1 a hollow, 0 not told
+  // yet.
   const side = new Int8Array(pieces.length)
   for (const i of pieces.map((_, k) => k).sort((a, b) => room[b] - room[a])) {
-    const showsBody = (j: number) => hollowsTold ? shareIn(j, i) <= 0.5 : j === around[i] || side[j] < 0 && shareIn(i, j) > 0.5
-    const hollow = around[i] >= 0 && side[around[i]] > 0 && (facesOther(i) || !near[i].some(j => showsBody(j) && meet(i, j)))
+    const showsBody = (j: number) => hollowsTold ? !mostlyIn(j, i) : j === around[i] || side[j] < 0 && mostlyIn(i, j)
+    const hollow = throughBodies[i] || around[i] >= 0 && side[around[i]] > 0 && (facesOther(i) || !near[i].some(j => showsBody(j) && meet(i, j)))
     side[i] = hollow ? -1 : 1
     if ((volumes[i] < 0) !== hollow) for (const f of pieces[i]) { const b = I[f * 3 + 1]; I[f * 3 + 1] = I[f * 3 + 2]; I[f * 3 + 2] = b }
   }
@@ -206,10 +226,11 @@ export function orientClosed(positions: ArrayLike<number>, indices: ArrayLike<nu
 // a rounding error away from it. On a 100 mm model it's a thousandth of a millimeter.
 const TOUCHING = 1e-5
 
+type Point = [number, number, number]
 // Fifty points spread evenly over some faces' area, each this far in front of its face.
 function pointsBefore(P: ArrayLike<number>, I: ArrayLike<number>, far: number) {
   const areas = Array.from({ length: I.length / 3 }, (_, f) => Math.hypot(...faceNormal(P, I, f)))
-  const every = areas.reduce((sum, area) => sum + area, 0) / 50, points: [number, number, number][] = []
+  const every = areas.reduce((sum, area) => sum + area, 0) / 50, points: Point[] = []
   let passed = 0
   areas.forEach((area, f) => {
     passed += area

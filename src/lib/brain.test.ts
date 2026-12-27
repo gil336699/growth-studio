@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createGrowingDisk, DISK_DEFAULTS } from '../physics/growingDisk'
 import {
   boundingRadius, BRAIN_LENGTH_MM, BRAIN_RADIUS, BRAIN_START_EDGE, brainErase, flatBottomErase, brainLayers, brainMechanics,
-  builtInBrainSource, decodeBrainMesh, FOLD_ORDER, FOLD_SIZES, foldLength, foldMechanics, foldSizeOf, MAX_BUDGET_SCALE,
+  builtInBrainSource, decodeBrainMesh, FOLD_ORDER, FOLD_SIZES, foldLength, foldMechanics, foldSizeOf, loadBuiltInBrain, MAX_BUDGET_SCALE,
   type FoldSize,
 } from './brain'
 import { deserializeDiskProject, serializeDiskProject } from './diskProject'
@@ -190,6 +190,23 @@ it('saves and reopens a brain project with its core and brain settings, and open
   huge.mechanics.budgetScale = 9
   expect(() => deserializeDiskProject(JSON.stringify(huge))).toThrow('missing or damaged')
 }, 30000)
+
+describe('loadBuiltInBrain', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+  const answers = (answer: () => Promise<Partial<Response>>) => { vi.stubGlobal('fetch', answer); return loadBuiltInBrain('broad') }
+
+  it('loads the mesh of the fold size asked for', async () => {
+    const brain = await answers(async () => ({ ok: true, arrayBuffer: async () => brainFile('broad') }))
+    expect(brain.brain).toEqual({ builtin: true, foldSize: 'broad' })
+  })
+
+  it('says what to do when it cannot, not what the browser calls it', async () => {
+    await expect(answers(async () => { throw new TypeError('Failed to fetch') })).rejects.toThrow('Check your connection and try again.')
+    // The connection goes while the file is on its way.
+    await expect(answers(async () => ({ ok: true, arrayBuffer: async () => { throw new TypeError('network error') } }))).rejects.toThrow('Check your connection and try again.')
+    await expect(answers(async () => ({ ok: false, status: 404 }))).rejects.toThrow(/new version .* save the project, then reload/)
+  })
+})
 
 describe('flatBottomErase', () => {
   // An open pot, Y up: a flat bottom of radius 1 and a wall 2 tall, open on top.

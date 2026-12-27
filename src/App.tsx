@@ -21,9 +21,10 @@ import {
 } from './lib/diskProject'
 import { formSize, rimWaves } from './lib/formReadouts'
 import { exportBinaryStl, exportObj } from './lib/meshExport'
-import { presetPhases, PRESETS } from './lib/presets'
+import { applyPresetTo, FOLD_MESH, foldsIn, presetPhases, PRESETS, takeOff, takeOffStop, type Applied } from './lib/presets'
 import { RIM_FOLD_RANGE, RIM_FOLD_STEP, rimFoldAt, rimFoldRange, scaleRimFolds, type RimFolds } from './lib/rimFold'
 import { rangeFill } from './lib/rangeFill'
+import { keepFocus } from './lib/keepFocus'
 import { guardTouchSliders } from './lib/touchSliders'
 import { saveFile, saveMessage } from './lib/saveFile'
 import { printScale, type RimProfile, type Solid, type WallSide } from './lib/thicken'
@@ -38,6 +39,7 @@ import {
   flatBottomErase, foldLength, foldMechanics, foldSizeOf, loadBuiltInBrain, MAX_BUDGET_SCALE, type FoldSize,
 } from './lib/brain'
 import { findBorders } from './lib/borders'
+import { baseCutRange } from './lib/closedSolid'
 import { choiceEdges, finalStatus, pickLoop, ROUND_DEFAULT, ROUND_RANGE, sameLoop, smallestRound, type EdgeChoice, type EdgeStatus } from './lib/edgeChoices'
 import { ROUND_MIN_WALL, type PrintRequest } from './lib/printSolid'
 import { readUpload } from './lib/upload'
@@ -199,6 +201,8 @@ export function App() {
   const [foldChoice, setFoldChoice] = useState<FoldSize>('medium')
   // The edge length the current surface was prepared with, so a finer Fold size can raise the vertex limit to match.
   const preparedEdge = useRef(DISK_DEFAULTS.remeshLength)
+  // The last preset used on this surface and what it changed, to take off again (lib/presets).
+  const applied = useRef<Applied | null>(null)
   const [coreOpen, setCoreOpen] = useState(false)
 
   const step = disk.clock
@@ -213,6 +217,13 @@ export function App() {
     else run()
   }
   const touch = () => setEdits(value => value + 1)
+  // Closing the tab, reloading or going back would lose unsaved work too. There only the browser can ask.
+  useEffect(() => {
+    if (!unsaved) return
+    const ask = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [unsaved])
   const manualSteps = input ? importBatch : batch
   const stepsPerUpdate = input ? importSpeed : speed
   // Stop takes effect after the step the worker is on, so the model counts as active until then.
@@ -249,8 +260,8 @@ export function App() {
     for (let i = 1; i < input.positions.length; i += 3) { low = Math.min(low, input.positions[i]); high = Math.max(high, input.positions[i]) }
     return (high - low) * input.scale
   }, [input])
-  const baseRange: [number, number] = [0.5, Math.max(1, Math.round(0.25 * startHeight * 2) / 2)]
-  const baseCut = Math.min(baseRange[1], Math.max(baseRange[0], thickness.baseCut))
+  const baseRange = baseCutRange(startHeight)
+  const baseCut = Math.min(baseRange.max, Math.max(baseRange.min, thickness.baseCut))
   // The print solid is made while growth is paused, in a worker, so the page stays responsive while smoothing, rounds and
   // their checks take seconds on a dense mesh (lib/usePrintSolid): a sheet smoothed and given a wall, or a closed shape
   // smoothed and cut flat, with the Edges tool's loops kept sharp or rounded (lib/printSolid). The last print stays up
@@ -489,7 +500,9 @@ export function App() {
     // A built-in brain whose Fold size changed while it grew goes back to a smooth brain meshed for the new size, as a
     // fresh brain of that size starts. Any other shape goes back to itself, prepared at the split length in use.
     let source = input
-    const size = input?.brain ? foldSizeOf(mechanics.remeshLength) : null
+    // The mesh Brain folds fitted to its folds goes too, if another preset has taken its place since.
+    const from = applied.current && applied.current.id !== 'brain' ? takeOff(mechanics, applied.current, FOLD_MESH) : mechanics
+    const size = input?.brain ? foldSizeOf(from.remeshLength) : null
     if (input?.brain && size && size !== input.brain.foldSize) {
       setLoading(true)
       try {
@@ -501,8 +514,8 @@ export function App() {
         setLoading(false)
       }
     }
-    const prepared = source?.brain ? foldLength(source.brain.foldSize) : mechanics.remeshLength
-    const settings = { ...mechanics, budgetScale: Math.min(MAX_BUDGET_SCALE, Math.max(1, (prepared / mechanics.remeshLength) ** 2)) }
+    const prepared = source?.brain ? foldLength(source.brain.foldSize) : from.remeshLength
+    const settings = { ...from, budgetScale: Math.min(MAX_BUDGET_SCALE, Math.max(1, (prepared / from.remeshLength) ** 2)) }
     setMechanics(settings)
     adopt(sameFile(freshSurface(source, layers, settings)))
     setSavedPoint({ step: 0, edits })
@@ -515,17 +528,19 @@ export function App() {
   const frame = () => setCameraKey(k => k + 1)
   // An open surface, the default disk or an upload, grows from its rims. Coming from a closed shape, the settings go back
   // to the sheet's defaults, since the Brain folds recipe's core and stiff sheet don't suit a sheet. Otherwise they stay,
-  // to reuse on a new file.
+  // to reuse on a new file, except what a preset set: its layers go, so its gravity and its stop go with them.
   const startOpen = (source: GrowthStlSource | null, override: Partial<Mechanics> = {}) => {
     stopPlayback()
     const fromClosed = closedShape
-    const settings = { ...(fromClosed ? DISK_DEFAULTS : mechanics), ...override }
+    const settings = { ...(fromClosed ? DISK_DEFAULTS : takeOff(mechanics, applied.current)), ...override }
     const fresh = freshSurface(source, null, settings)
     setInput(source)
     setMechanics(settings)
     adopt(fresh)
     frame()
     if (fromClosed) { setThickness(THICKNESS_DEFAULTS); setStopAt(STOP_DEFAULTS); setPhases([]) }
+    else { setStopAt(takeOffStop(stopAt, applied.current)); setPhases(presetPhases(undefined, phases)) }
+    applied.current = null
     setSolidAside(false)
     setCenterExport(false)
     setEdgeChoices([]); setHoverLoop(null)
@@ -545,13 +560,14 @@ export function App() {
   // settings and print settings are replaced; other settings stay. Returns the end of the notice about it.
   const startClosed = (source: GrowthStlSource, size: FoldSize, keepView = false) => {
     stopPlayback()
-    const settings = { ...brainMechanics(mechanics, size, sourceRadius(source)), holdStill: 0 }
+    const settings = { ...brainMechanics(takeOff(mechanics, applied.current), size, sourceRadius(source)), holdStill: 0 }
     const fresh = freshSurface(source, brainLayers(Boolean(source.brain)), settings, surface => {
       if (!source.brain && surface.paint.erase.some(value => value > 0)) settings.holdStill = 1
     })
     setInput(source)
     setMechanics(settings)
     adopt(fresh)
+    applied.current = null
     if (!keepView) frame()
     setFoldChoice(size)
     setStopAt(BRAIN_STOP)
@@ -634,7 +650,9 @@ export function App() {
       void deleteRecord(id).catch(() => {})
       r = checkRecord(found)
     } catch (error) {
-      showImportError(`Couldn't open the mesh from Remesh Studio. ${error instanceof Error ? error.message : ''} Your current model is unchanged.`)
+      // Where storage is blocked or full, the browser's own words, such as "The operation is insecure", don't help.
+      const reason = error instanceof DOMException ? "This browser's storage is blocked or full. Export OBJ in Remesh Studio and upload it here." : error instanceof Error ? error.message : ''
+      showImportError(`Couldn't open the mesh from Remesh Studio. ${reason} Your current model is unchanged.`)
       return
     }
     if (r.sentAt < newestSent.current) return
@@ -721,7 +739,14 @@ export function App() {
     setFoldChoice(size)
     // A shape that stopped at Stop at would stop again at once, so move the stop on.
     const moved = !active && stopAt.kind === 'step' && step >= stopAt.value
-    if (moved) setStopAt({ kind: 'step', value: step + BRAIN_CONTINUE })
+    const stop: StopAt = moved ? { kind: 'step', value: step + BRAIN_CONTINUE } : stopAt
+    if (moved) setStopAt(stop)
+    // On an open sheet the size is part of the Brain folds preset, and comes off with it.
+    const preset = applied.current
+    if (preset?.id === 'brain') {
+      const { remeshLength, budgetScale } = foldMechanics(mechanics, size, preparedEdge.current, shapeRadius)
+      applied.current = { ...preset, made: { ...preset.made, remeshLength, budgetScale }, stop: { was: takeOffStop(stopAt, preset), made: stop } }
+    }
     // Short enough for one line beside the playback buttons, or two balanced lines; the numbers stay with their words.
     if (!active) setNotice(!grown ? `${label} folds as it grows.` : `${label} folds from step\u00a0${step}.${moved ? ` Stop at is now\u00a0${step + BRAIN_CONTINUE}.` : ''}`, moved ? null : 'play')
     touch()
@@ -735,7 +760,8 @@ export function App() {
   const exportBlocked = active ? 'Stop the simulation to export.'
     : !solidOn && !closedOn ? ''
       : printError ? "The print couldn't be made, so there is nothing to export."
-        : printPending || !printSolid ? 'Wait until the print is updated.' : ''
+        : printPending || !printSolid ? 'Wait until the print is updated.'
+          : !printSolid.indices.length ? 'Nothing is left to export.' : ''
   const exportMesh = async (format: 'obj' | 'stl') => {
     if (exportBlocked) return
     const made = solidOn ? sheetPrint : null, layer = closedOn ? closedPrint : null
@@ -806,6 +832,7 @@ export function App() {
       setGhost(project.ghost)
       setPhases(project.phases)
       setStopAt(project.stopAt)
+      applied.current = restored.openRims.length ? foldsIn(project.mechanics, restored.layers) : null
       setThickness(project.thickness)
       setSolidAside(false)
       setPrintAngle(project.printAngle ?? PRINT_ANGLE_DEFAULT)
@@ -930,22 +957,41 @@ export function App() {
     applyLayers(layers.map(layer => layer.kind === 'rim' ? { ...layer, width: next.made.widths[rim++] } : layer))
     change('bending', next.made.bending)
   }
+  // Painted on, beyond the erase that Brain folds puts on a flat bottom.
+  const brushed = () => {
+    const paint = disk.paint, start = flatBottomErase(disk.referencePositions, disk.indices)
+    return !paint || paint.add.some(value => value > 0) || paint.erase.some((value, v) => value > (start?.[v] ?? 0))
+  }
   const applyPreset = (id: string) => {
     const preset = PRESETS.find(p => p.id === id)
     if (!preset) return
-    const built = preset.build(rims.length)
-    let nextMechanics = { ...mechanics, ...built.mechanics }
+    const built = preset.build(rims.length), last = applied.current
+    const next = applyPresetTo({ mechanics, stopAt, grown, edge: preparedEdge.current }, id, built, last)
     // Brain folds grows at the chosen fold size. A shape standing on a flat bottom keeps the bottom and the lowest fifth
     // of its wall from growing, held still, so it still stands flat on the bed; the built-in brain has its own erase.
     let held = false
     if (id === 'brain') {
-      nextMechanics = foldMechanics(nextMechanics, foldChoice, preparedEdge.current, shapeRadius)
+      next.made = foldMechanics(next.made, foldChoice, preparedEdge.current, shapeRadius)
       const erase = input && !input.brain ? flatBottomErase(disk.referencePositions, disk.indices) : null
-      if (erase) { disk.addErase(erase); nextMechanics.holdStill = 1; held = true }
+      if (erase) { disk.addErase(erase); next.made.holdStill = 1; held = true }
     }
-    disk.setMechanics(nextMechanics)
-    setMechanics(nextMechanics)
-    applyLayers(built.layers)
+    // With the next preset that erase goes, and so does the finer mesh a Reset made for its folds. Paint of your own
+    // stays, on the mesh it was painted on.
+    let again = false
+    if (last?.id === 'brain' && id !== 'brain' && !closedShape && !grown) {
+      if (brushed()) next.made.holdStill = mechanics.holdStill
+      else if (preparedEdge.current === last.edge) disk.clearPaint()
+      else { again = true; next.edge = next.made.remeshLength }
+    }
+    applied.current = next
+    setMechanics(next.made)
+    if (again) {
+      adopt(sameFile(freshSurface(input, built.layers, next.made)))
+      touch()
+    } else {
+      disk.setMechanics(next.made)
+      applyLayers(built.layers)
+    }
     setSelectedLayerId(built.layers[0]?.id ?? null)
     setPhases(presetPhases(built.phases, phases))
     setStopAt(built.stopAt)
@@ -967,6 +1013,7 @@ export function App() {
   }
 
   useEffect(() => guardTouchSliders(document), [])
+  useEffect(keepFocus, [])
   // The control a click or tap last focused. Space on it still plays or stops; Space on a control reached another way,
   // such as with Tab, presses that control. :focus-visible can't tell them apart, since a key press turns it on.
   const pointerFocus = useRef<Element | null>(null)
@@ -1436,7 +1483,7 @@ export function App() {
               : printFailed ? printFailed
               : printPending || !solid ? 'Updating the print…'
               : !crossings ? 'Checking the wall…'
-                : crossings.failed ? "The wall couldn't be checked in this browser. The solid still exports."
+                : crossings.failed ? "The wall couldn't be checked. The solid still exports. To try again, save the project and reload the page."
                 : crossings.leaks ? `The solid isn't closed along ${crossings.leaks.toLocaleString()} ${crossings.leaks === 1 ? 'edge' : 'edges'}, where the surface pinches to a point or its faces are turned inconsistently. Repair the STL in your CAD tool before printing.`
                 : crossings.pairs ? (disk.initialOverlap || disk.ignoringOverlaps
                   ? `The surface already crosses itself, so the wall does too, in ${crossingCount}${shownSolid ? ', shown in pink' : ''}. Combine the bodies in your CAD tool before printing.`
@@ -1447,15 +1494,16 @@ export function App() {
           {closedOn && <>
             <label data-tip="Cut the bottom flat, so a print sits on the bed without supports under it."><span>Flat base <input type="checkbox" checked={thickness.flatBase}
               onChange={event => changeThickness({ flatBase: event.currentTarget.checked })} /></span></label>
-            {thickness.flatBase && <Slider label="Base cut" value={baseCut} display={`${baseCut.toFixed(1)} mm`} min={baseRange[0]} max={baseRange[1]} step={0.5}
+            {thickness.flatBase && <Slider label="Base cut" value={baseCut} display={`${baseCut.toFixed(1)} mm`} min={baseRange.min} max={baseRange.max} step={baseRange.step}
               title="How much is cut off the bottom. A deeper cut gives a wider base to stand on." onChange={cut => changeThickness({ baseCut: cut })} />}
             <label data-tip="Show the print solid in the 3D view while growth is paused. Growth itself always uses the grown surface."><span>Show in 3D view <input type="checkbox" checked={solidWanted}
               onChange={event => switchSolid(event.currentTarget.checked)} /></span></label>
             <p className="hint" role="status">{active ? 'The solid is checked when growth pauses.'
               : printFailed ? printFailed
               : printPending || !closedPrint ? 'Updating the print…'
+              : !closedPrint.indices.length ? `Nothing is left above the cut: the shape is lower than ${baseCut.toFixed(1)} mm. Turn off Flat base.`
               : !crossings ? 'Checking the solid…'
-                : crossings.failed ? "The solid couldn't be checked in this browser. It still exports."
+                : crossings.failed ? "The solid couldn't be checked. It still exports. To try again, save the project and reload the page."
                 : crossings.leaks ? `The solid isn't closed along ${crossings.leaks.toLocaleString()} ${crossings.leaks === 1 ? 'edge' : 'edges'}, where the surface pinches to a point. Repair the STL in your CAD tool before printing.`
                 : crossings.pairs && (disk.initialOverlap || disk.ignoringOverlaps) ? `The surface already crosses itself, so the solid does too, in ${crossingCount}${shownSolid ? ', shown in pink' : ''}. Combine the bodies in your CAD tool before printing.`
                 : crossings.pairs ? (smoothPasses

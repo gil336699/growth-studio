@@ -157,8 +157,11 @@ const BRAIN_FILES: Record<FoldSize, URL> = {
   broad: new URL('../assets/brain/brain-broad.bin', import.meta.url),
 }
 
+// Where it can't, the error says what to do. The browser's own words for no connection are "Failed to fetch". A file that
+// isn't there is one of an older version, in a page left open while a new one went live.
 export async function loadBuiltInBrain(size: FoldSize) {
-  const response = await fetch(BRAIN_FILES[size])
-  if (!response.ok) throw new Error('The built-in brain could not be loaded. Check your connection and try again.')
-  return builtInBrainSource(await response.arrayBuffer(), size)
+  const file = await fetch(BRAIN_FILES[size]).then(response => response.ok ? response.arrayBuffer() : null).catch(() => undefined)
+  if (file === undefined) throw new Error('Check your connection and try again.')
+  if (file === null) throw new Error('A new version of Growth Studio may be out: save the project, then reload the page.')
+  return builtInBrainSource(file, size)
 }

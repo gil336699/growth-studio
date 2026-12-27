@@ -88,6 +88,44 @@ export const PRESETS: Preset[] = [
   },
 ]
 
+// What the last preset changed, so the next one, or the next surface, starts as if it had never been there. What you
+// changed yourself since then stays. edge is the length the surface was prepared at before it.
+export type Applied = { id: string; was: Mechanics; made: Mechanics; stop: { was: StopAt; made: StopAt }; edge: number }
+// What Brain folds fits to its folds: edges split at about half the length, room for many times the points, and a flat
+// bottom held still.
+export const FOLD_MESH = ['remeshLength', 'detailScale', 'budgetScale', 'holdStill'] as const
+
+// The settings without what the preset set, or without only those of it that are named.
+export function takeOff(now: Mechanics, preset: Applied | null, names: readonly (keyof Mechanics)[] = Object.keys(now) as (keyof Mechanics)[]): Mechanics {
+  const next = { ...now }
+  if (preset) for (const name of names) if (now[name] === preset.made[name]) next[name] = preset.was[name]
+  return next
+}
+export const takeOffStop = (now: StopAt, preset: Applied | null) =>
+  preset && now.kind === preset.stop.made.kind && now.value === preset.stop.made.value ? preset.stop.was : now
+
+// What applying a preset makes of the settings: its own, over those of before the last preset. Once the surface has grown
+// they go over the ones in use, since the mesh Brain folds refined has more points than a sheet's limit.
+export function applyPresetTo(now: { mechanics: Mechanics; stopAt: StopAt; grown: boolean; edge: number }, id: string,
+  built: Pick<ReturnType<Preset['build']>, 'mechanics' | 'stopAt'>, last: Applied | null): Applied {
+  const was = takeOff(now.mechanics, last)
+  return {
+    id, was, made: { ...(now.grown ? now.mechanics : was), ...built.mechanics },
+    stop: { was: takeOffStop(now.stopAt, last), made: built.stopAt }, edge: last?.edge ?? now.edge,
+  }
+}
+
+// Brain folds on an open sheet, found in a project, which doesn't say what the settings were before it: they go back to a
+// sheet's own.
+export function foldsIn(now: Mechanics, layers: GrowthLayer[]): Applied | null {
+  const { mechanics, stopAt } = PRESETS.find(preset => preset.id === 'brain')!.build(1)
+  const names = Object.keys(mechanics) as (keyof Mechanics)[]
+  if (!layers.some(layer => layer.kind === 'surface') || names.some(name => now[name] !== mechanics[name])) return null
+  const was = { ...now }
+  for (const name of [...names, ...FOLD_MESH]) was[name] = DISK_DEFAULTS[name]
+  return { id: 'brain', was, made: now, stop: { was: STOP_DEFAULTS, made: stopAt }, edge: DISK_DEFAULTS.remeshLength }
+}
+
 const samePhases = (a: Phase[], b: Phase[]) => a.length === b.length && a.every((phase, i) => phase.mode === b[i].mode && phase.steps === b[i].steps)
 
 // The phases once a preset is applied: its own, or those already there, unless they came with another preset.

@@ -210,7 +210,7 @@ describe('roundEdges', () => {
     }
     const pot = readGrowthStl(stl(tris), 'oval.stl'), borders = findBorders(pot.positions, pot.indices), low = lowY(pot.positions)
     let pick = 0
-    while (pot.positions[borders.sharp[pick] * 3 + 1] !== low || pot.positions[borders.sharp[pick + 1] * 3 + 1] !== low) pick += 2
+    while (pick < borders.sharp.length && (pot.positions[borders.sharp[pick] * 3 + 1] !== low || pot.positions[borders.sharp[pick + 1] * 3 + 1] !== low)) pick += 2
     const bottom = traceLoop(borders, pot.positions, borders.sharp[pick], borders.sharp[pick + 1])
     expect(roundEdges(pot.positions, pot.indices, [{ edges: bottom, radius: 1 / pot.scale }]).skipped).toEqual([])
     expect(roundEdges(pot.positions, pot.indices, [{ edges: bottom, radius: 2 / pot.scale }]).skipped).toEqual([{ loop: 0, problem: 'no room' }])
@@ -232,7 +232,7 @@ describe('roundEdges', () => {
     let high = -Infinity
     for (let i = 1; i < pot.positions.length; i += 3) high = Math.max(high, pot.positions[i])
     let pick = 0
-    while (pot.positions[borders.sharp[pick] * 3 + 1] !== high || pot.positions[borders.sharp[pick + 1] * 3 + 1] !== high) pick += 2
+    while (pick < borders.sharp.length && (pot.positions[borders.sharp[pick] * 3 + 1] !== high || pot.positions[borders.sharp[pick + 1] * 3 + 1] !== high)) pick += 2
     const top = traceLoop(borders, pot.positions, borders.sharp[pick], borders.sharp[pick + 1])
     expect(top.length / 2).toBe(192)
     expect(roundEdges(pot.positions, pot.indices, [{ edges: top, radius: 0.3 / pot.scale }]).skipped).toEqual([])

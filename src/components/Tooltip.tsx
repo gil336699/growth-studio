@@ -39,6 +39,9 @@ export function TooltipLayer() {
       fill(anchor)
       place(anchor)
     })
+    // The control can go while its tooltip shows, as a dialog's button does when it's pressed, and Safari doesn't say the
+    // focus left it.
+    const gone = new MutationObserver(() => { if (!anchor?.isConnected) hide() })
     const fill = (element: HTMLElement) => {
       text.textContent = element.dataset.tip ?? ''
       key.textContent = element.dataset.key ?? ''
@@ -47,6 +50,7 @@ export function TooltipLayer() {
     const hide = () => {
       window.clearTimeout(timer)
       changed.disconnect()
+      gone.disconnect()
       if (anchor) warmUntil = Date.now() + WARM_WINDOW
       anchor = null
       unlink()
@@ -70,6 +74,7 @@ export function TooltipLayer() {
       fill(element)
       changed.disconnect()
       changed.observe(element, { attributes: true, attributeFilter: ['data-tip', 'data-key'] })
+      gone.observe(document.body, { childList: true, subtree: true })
       unlink()
       described = describe
       previousDescribedBy = describe.getAttribute('aria-describedby')

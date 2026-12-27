@@ -40,6 +40,8 @@ function rimLines(sides: number, pieces: number) {
   }
   return Float32Array.from(lines)
 }
+// The steps are limited, so that growth that stops fails a test instead of never ending it.
+const growTo = (disk: ReturnType<typeof createGrowingDisk>, vertices: number) => { for (let n = 0; n < 2000 && disk.uv.length / 2 < vertices; n++) disk.step(true) }
 const flat = (uv: Float32Array) => { const positions = new Float32Array(uv.length / 2 * 3); for (let v = 0; v < uv.length / 2; v++) positions.set(uv.subarray(v * 2, v * 2 + 2), v * 3); return positions }
 
 describe("the disk's cells", () => {
@@ -47,7 +49,7 @@ describe("the disk's cells", () => {
     const disk = createGrowingDisk()
     disk.setMechanics({ ...DISK_DEFAULTS, unlimitedDetail: 1 })
     for (const vertices of [469, 700]) {
-      while (disk.uv.length / 2 < vertices) disk.step(true)
+      growTo(disk, vertices)
       expect(disk.uv.length / 2).toBeGreaterThanOrEqual(vertices)
       expect(disk.uv.length / 2).toBeLessThan(vertices + 20)
       const old = build0200(disk.uv, disk.indices), diagram = buildDiskVoronoi(disk.uv, disk.indices, true)
@@ -78,7 +80,8 @@ describe("the disk's cells", () => {
     // 0.20.0's lines went straight past.
     const disk = createGrowingDisk()
     disk.setMechanics({ ...DISK_DEFAULTS, unlimitedDetail: 1 })
-    while (disk.uv.length / 2 < 700) disk.step(true)
+    growTo(disk, 700)
+    expect(disk.uv.length / 2).toBeGreaterThanOrEqual(700)
     const diagram = buildDiskVoronoi(disk.uv, disk.indices, false), where = placeLines(diagram, diagram.borders, flat(disk.uv)), lines = placeLines(diagram, diagram.borders, disk.positions)
     const between = (P: ArrayLike<number>, a: number, b: number) => Math.hypot(P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2])
     let drawn = 0, rim = 0, outer = 0

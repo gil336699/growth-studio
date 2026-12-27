@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from 'react'
+import { focusWhenOn } from '../lib/keepFocus'
 
 // A modal dialog that takes focus, keeps Tab inside, and returns focus to where it was opened. Everything beside it is
 // inert while it's open, so neither a pointer nor a key nor a screen reader reaches the page behind.
@@ -21,7 +22,8 @@ export function Modal({ role = 'dialog', labelledBy, describedBy, label, onClose
     first?.focus()
     return () => {
       for (const each of behind) each.inert = false
-      opener?.focus()
+      // Where it was opened can be off for a moment, while what was chosen here runs.
+      if (opener && opener !== document.body) focusWhenOn(opener)
     }
   }, [])
   // Every Tab, not only the one at the end: Safari's own Tab skips buttons, and left the dialog for the browser.

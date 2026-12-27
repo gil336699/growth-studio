@@ -52,7 +52,8 @@ describe('Rim fold size', () => {
       }
       const steps = [by, by, by, -by, -by, -by, -by, -by, by, by], seen = steps.map(press)
       expect(new Set(seen).size, `${start}: ${seen}`).toBeGreaterThan(3)
-      while (Math.abs(rimFoldAt(now, last) - rimFoldAt(design)) > 1e-9) press(Math.sign(rimFoldAt(design) - rimFoldAt(now, last)))
+      const away = () => rimFoldAt(design) - rimFoldAt(now, last)
+      for (let presses = 0; presses < 20 && Math.abs(away()) > 1e-9; presses++) press(Math.sign(away()))
       expect(now, `${start}`).toBe(design)
     }
   })
