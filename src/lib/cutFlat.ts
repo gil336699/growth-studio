@@ -3,6 +3,7 @@
 // along it, so the walls keep their shape exactly down to the floor. The cap is a constrained Delaunay triangulation
 // (cdt2d) of the cut's outlines in the floor plane, holes included, facing down and sharing the walls' vertices.
 import triangulate from 'cdt2d'
+import { capCrossing } from './crossingCap'
 
 export type CutMesh = { positions: Float32Array; indices: Uint32Array; origin: Uint32Array; origin2: Uint32Array; capArea: number }
 
@@ -60,27 +61,41 @@ export function cutFlat(positions: ArrayLike<number>, indices: ArrayLike<number>
     }
     for (let k = 1; k + 1 < polygon.length; k++) out.push(polygon[0], polygon[k], polygon[k + 1])
   }
-  // The cut leaves edges with a face on one side only, all on the floor. Their outlines are the cap's boundary.
-  const directed = new Set<number>(), total = P.length / 3
-  for (let t = 0; t < out.length; t += 3) for (let k = 0; k < 3; k++) directed.add(out[t + k] * total + out[t + (k + 1) % 3])
+  // The cut leaves edges with a face on one side only, all on the floor. Their outlines are the cap's boundary. An open
+  // edge elsewhere would mean the mesh wasn't closed, so only edges with both ends on the floor count.
+  const total = P.length / 3, walls = out.length, uses = new Map<number, number>()
+  const tally = (from: number) => {
+    for (let t = from; t < out.length; t += 3) for (let k = 0; k < 3; k++) {
+      const a = out[t + k], b = out[t + (k + 1) % 3]
+      if (P[a * 3 + 1] === floor && P[b * 3 + 1] === floor) uses.set(a * total + b, (uses.get(a * total + b) ?? 0) + 1)
+    }
+  }
+  tally(0)
   const local = new Map<number, number>(), points: number[][] = [], edges: number[][] = []
   const at = (v: number) => { let i = local.get(v); if (i === undefined) { i = points.length; local.set(v, i); points.push([P[v * 3], P[v * 3 + 2]]) } return i }
-  for (const key of directed) {
+  for (const key of uses.keys()) {
     const a = Math.floor(key / total), b = key % total
-    // Only the cut's own edges, both ends on the floor: an open edge elsewhere would mean the mesh wasn't closed.
-    if (directed.has(b * total + a) || P[a * 3 + 1] !== floor || P[b * 3 + 1] !== floor) continue
-    edges.push([at(a), at(b)])
+    if (!uses.has(b * total + a)) edges.push([at(a), at(b)])
   }
   const globalOf = [...local.keys()]
-  let capArea = 0
-  if (edges.length) {
-    for (const [a, b, c] of triangulate(points, edges, { exterior: false })) {
-      const [ga, gb, gc] = [globalOf[a], globalOf[b], globalOf[c]]
-      // The height part of the triangle's normal: below zero, it faces down, out of the solid.
-      const cross = (P[gb * 3 + 2] - P[ga * 3 + 2]) * (P[gc * 3] - P[ga * 3]) - (P[gb * 3] - P[ga * 3]) * (P[gc * 3 + 2] - P[ga * 3 + 2])
-      if (cross === 0) continue
-      if (cross < 0) out.push(ga, gb, gc); else out.push(ga, gc, gb)
-      capArea += Math.abs(cross) / 2
+  let capArea = 0, cap: number[][] = []
+  // Some outlines that cross stop the triangulation with an error. They get the other cap below.
+  try { if (edges.length) cap = triangulate(points, edges, { exterior: false }) } catch { cap = [] }
+  for (const [a, b, c] of cap) {
+    const [ga, gb, gc] = [globalOf[a], globalOf[b], globalOf[c]]
+    // The height part of the triangle's normal: below zero, it faces down, out of the solid.
+    const cross = (P[gb * 3 + 2] - P[ga * 3 + 2]) * (P[gc * 3] - P[ga * 3]) - (P[gb * 3] - P[ga * 3]) * (P[gc * 3 + 2] - P[ga * 3 + 2])
+    if (cross === 0) continue
+    if (cross < 0) out.push(ga, gb, gc); else out.push(ga, gc, gb)
+    capArea += Math.abs(cross) / 2
+  }
+  tally(walls)
+  // Outlines that cross, on a shape that crosses itself, leave this cap with holes: those get a cap for every body.
+  if ([...uses].some(([key, n]) => n !== 1 || uses.get(key % total * total + Math.floor(key / total)) !== 1)) {
+    const crossed = capCrossing({ P, O, O2, out: out.slice(0, walls) }, floor, near)
+    if (crossed) {
+      return { positions: Float32Array.from(crossed.P), indices: Uint32Array.from(crossed.out), origin: Uint32Array.from(crossed.O),
+        origin2: Uint32Array.from(crossed.O2), capArea: crossed.capArea }
     }
   }
   return { positions: Float32Array.from(P), indices: Uint32Array.from(out), origin: Uint32Array.from(O), origin2: Uint32Array.from(O2), capArea }
