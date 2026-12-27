@@ -27,6 +27,11 @@ function makeGrid(size: number, count: number, box: (item: number, out: Float64A
   return { size, start, items, cellOf }
 }
 
+// A line that passes this close to the end of a mesh edge gets a point there. A vertex put in the middle of the rim's side
+// lies up to about 6e-8 off it once uv is rounded to 32 bits, and a line along the rim that missed it would cut straight
+// across the ruffle there.
+const CLOSE_BY = 1e-6
+
 export function buildDiskVoronoi(uv: Float32Array, indices: Uint32Array, fans: boolean): CellDiagram {
   const siteCount = uv.length / 2, faceCount = indices.length / 3
   const writer = createDiagramWriter()
@@ -72,7 +77,7 @@ export function buildDiskVoronoi(uv: Float32Array, indices: Uint32Array, fans: b
   const gridSize = Math.max(1, Math.ceil(Math.sqrt(siteCount * 2)))
   const siteGrid = makeGrid(gridSize, siteCount, (i, out) => { out[0] = out[2] = sx[i]; out[1] = out[3] = sy[i] })
   const edgeGrid = makeGrid(gridSize, edgeCount, (e, out) => {
-    const a = edgeFrom[e], b = edgeTo[e], margin = 1e-4 * Math.hypot(sx[b] - sx[a], sy[b] - sy[a]) + 1e-9
+    const a = edgeFrom[e], b = edgeTo[e], margin = 1e-4 * Math.hypot(sx[b] - sx[a], sy[b] - sy[a]) + 2 * CLOSE_BY
     out[0] = Math.min(sx[a], sx[b]) - margin; out[1] = Math.min(sy[a], sy[b]) - margin
     out[2] = Math.max(sx[a], sx[b]) + margin; out[3] = Math.max(sy[a], sy[b]) + margin
   })
@@ -134,11 +139,11 @@ export function buildDiskVoronoi(uv: Float32Array, indices: Uint32Array, fans: b
         if (Math.abs(determinant) < 1e-12) continue
         const ox = sx[u] - ax, oy = sy[u] - ay
         const t = (ox * ey - oy * ex) / determinant
-        const alongEdge = (ox * dy - oy * dx) / determinant
-        if (t > 1e-7 && t < 1 - 1e-7 && alongEdge >= -1e-7 && alongEdge <= 1 + 1e-7) {
-          if (count === cuts.length) { const wide = new Float64Array(count * 2); wide.set(cuts); cuts = wide }
-          cuts[count++] = t
-        }
+        if (!(t > 1e-7 && t < 1 - 1e-7)) continue
+        const alongEdge = (ox * dy - oy * dx) / determinant, past = alongEdge < 0 ? -alongEdge : alongEdge - 1
+        if (past > 0 && past * past * (ex * ex + ey * ey) > CLOSE_BY * CLOSE_BY) continue
+        if (count === cuts.length) { const wide = new Float64Array(count * 2); wide.set(cuts); cuts = wide }
+        cuts[count++] = t
       }
     }
     const sorted = cuts.subarray(0, count).sort()

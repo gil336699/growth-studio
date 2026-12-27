@@ -51,15 +51,21 @@ describe("the disk's cells", () => {
       expect(disk.uv.length / 2).toBeGreaterThanOrEqual(vertices)
       expect(disk.uv.length / 2).toBeLessThan(vertices + 20)
       const old = build0200(disk.uv, disk.indices), diagram = buildDiskVoronoi(disk.uv, disk.indices, true)
-      const borders = placeLines(diagram, diagram.borders, disk.positions), spokes = placeLines(diagram, diagram.spokes, disk.positions)
-      const oldBorders = lines0200(old, disk.positions, false).positions, both = lines0200(old, disk.positions, true).positions
-      const drawn = new Float32Array(borders.length + spokes.length); drawn.set(borders); drawn.set(spokes, borders.length)
-      for (const [mine, theirs] of [[borders, oldBorders], [drawn, both]]) {
-        expect(farthestFrom(mine, theirs)).toBeLessThan(1e-6)
-        expect(farthestFrom(theirs, mine)).toBeLessThan(1e-6)
+      const borders = placeLines(diagram, diagram.borders, disk.positions), layout = flat(disk.uv)
+      // The same places on the disk's flat layout, and on the grown sheet too except along the rim, where 0.20.0's lines
+      // passed some vertices by.
+      const inside = (lines: Float32Array, where: Float32Array) => lines.filter((_, i) => { const s = i - i % 6; return depth((where[s] + where[s + 3]) / 2, (where[s + 1] + where[s + 4]) / 2, 72) > 1e-6 })
+      const everything = Uint32Array.of(...diagram.borders, ...diagram.spokes)
+      for (const [mine, fans] of [[diagram.borders, false], [everything, true]] as const) {
+        const [mineFlat, theirsFlat] = [placeLines(diagram, mine, layout), lines0200(old, layout, fans).positions]
+        const [mineGrown, theirsGrown] = [placeLines(diagram, mine, disk.positions), lines0200(old, disk.positions, fans).positions]
+        for (const [a, b] of [[mineFlat, theirsFlat], [inside(mineGrown, mineFlat), inside(theirsGrown, theirsFlat)]]) {
+          expect(farthestFrom(a, b)).toBeLessThan(1e-6)
+          expect(farthestFrom(b, a)).toBeLessThan(1e-6)
+        }
       }
       // Each border between two cells once, where 0.20.0 drew it for each of them.
-      expect(diagram.borders.length / 2).toBeLessThan(0.55 * oldBorders.length / 6)
+      expect(diagram.borders.length / 2).toBeLessThan(0.55 * lines0200(old, layout, false).positions.length / 6)
       // Voronoi without the lines inside the cells is the same borders, with nothing made for the lines it doesn't show.
       const alone = buildDiskVoronoi(disk.uv, disk.indices, false)
       expect(placeLines(alone, alone.borders, disk.positions)).toEqual(borders)
@@ -67,13 +73,28 @@ describe("the disk's cells", () => {
     }
   }, 30_000)
 
+  it('follows the rim through every vertex, so the border bends with the ruffles', () => {
+    // Growth splits the rim's straight sides. Rounded to 32 bits, a vertex in the middle of one lies a hair off it, and
+    // 0.20.0's lines went straight past.
+    const disk = createGrowingDisk()
+    disk.setMechanics({ ...DISK_DEFAULTS, unlimitedDetail: 1 })
+    while (disk.uv.length / 2 < 700) disk.step(true)
+    const diagram = buildDiskVoronoi(disk.uv, disk.indices, false), where = placeLines(diagram, diagram.borders, flat(disk.uv)), lines = placeLines(diagram, diagram.borders, disk.positions)
+    const between = (P: ArrayLike<number>, a: number, b: number) => Math.hypot(P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2])
+    let drawn = 0, rim = 0, outer = 0
+    for (let s = 0; s < lines.length; s += 6) if (depth((where[s] + where[s + 3]) / 2, (where[s + 1] + where[s + 4]) / 2, 72) < 1e-6) drawn += between(lines, s, s + 3)
+    const sides = new Set<string>()
+    for (let f = 0; f < disk.indices.length; f += 3) for (let k = 0; k < 3; k++) sides.add(`${disk.indices[f + k]},${disk.indices[f + (k + 1) % 3]}`)
+    for (const side of sides) { const [a, b] = side.split(',').map(Number); if (!sides.has(`${b},${a}`)) { rim += between(disk.positions, a * 3, b * 3); outer++ } }
+    expect(outer).toBeGreaterThan(72)
+    expect(drawn).toBeCloseTo(rim, 4)
+  })
+
   it('makes the cells of a disk with 16,000 vertices, where 0.20.0 threw an error', () => {
     const { uv, indices } = denseDisk()
     expect(() => build0200(uv, indices)).toThrow('Voronoi corner lies outside the disk mesh')
-    const started = performance.now()
+    // About 0.3 s here. 0.20.0 needed minutes for a disk this size when it didn't throw, far past this test's time limit.
     const diagram = buildDiskVoronoi(uv, indices, true)
-    // About 0.3 s here. 0.20.0 needed minutes for a disk this size, when it didn't throw.
-    expect(performance.now() - started).toBeLessThan(6000)
     // Between two cells, the nearest two vertices are equally near. Around the disk, the rim is the border.
     const lines = placeLines(diagram, diagram.borders, flat(uv))
     let between = 0

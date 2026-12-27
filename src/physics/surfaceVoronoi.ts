@@ -33,6 +33,9 @@ function makeSiteGrid(positions: Float32Array, size: number) {
   }
 }
 
+// The corners at the ends of a face's side, by the corner across from it: 0 for the side from b to c, and so on.
+const SIDE_ENDS = [1, 2, 2, 0, 0, 1]
+
 export function buildSurfaceVoronoi(positions: Float32Array, indices: Uint32Array, fans: boolean): CellDiagram {
   const writer = createDiagramWriter()
   const squaredDistance = (a: number, b: number) =>
@@ -45,8 +48,9 @@ export function buildSurfaceVoronoi(positions: Float32Array, indices: Uint32Arra
   for (let i = 0; i < indices.length; i += 3) total += reachOf(indices[i], indices[i + 1], indices[i + 2])
   const visitNear = makeSiteGrid(positions, total / (indices.length / 3) || 1)
 
-  // The vertices that may own part of the face at hand, as their squared distances to its three corners. The difference
-  // of two vertices' squared distances changes evenly across the face, so the border between them is a straight line.
+  // The vertices that may own part of the face at hand, as their squared distances to its three corners and which vertex
+  // each is. The difference of two vertices' squared distances changes evenly across the face, so the border between them
+  // is a straight line.
   const near: number[] = [], order: number[] = []
   let a = 0, b = 0, c = 0, reach = 0
   // The squared distances between the corners: a corner nearer to all three corners than a vertex leaves it nothing.
@@ -56,7 +60,7 @@ export function buildSurfaceVoronoi(positions: Float32Array, indices: Uint32Arra
     if (da > reach * reach + 1e-12) return
     const db = squaredDistance(v, b), dc = squaredDistance(v, c)
     if ((0 < da && ab < db && ca < dc) || (ab < da && 0 < db && bc < dc) || (ca < da && bc < db && 0 < dc)) return
-    near.push(da, db, dc)
+    near.push(da, db, dc, v)
   }
 
   // The part of the face nearest one vertex: its corners as weights of a, b and c, and for the side from each corner to
@@ -83,7 +87,21 @@ export function buildSurfaceVoronoi(positions: Float32Array, indices: Uint32Arra
     swap = wc; wc = nextC; nextC = swap
     swap = across; across = nextAcross; nextAcross = swap
   }
+  const flat = (weights: number[]) => { for (const w of weights) if (Math.abs(w) >= 1e-8) return false; return true }
   const onSide = (weights: number[], k: number, m: number) => Math.abs(weights[k]) < 1e-8 && Math.abs(weights[m]) < 1e-8
+  // Where a vertex that isn't at either end of a face's side is the nearest to part of it, from the end with the lower
+  // number. If the face across the side has another vertex there, the two cells meet along the side itself, as across the
+  // long diagonal of a flat face from a CAD file, and no line inside either face shows it.
+  type Stretch = { face: number; from: number; to: number; site: number; shared: boolean }
+  const stretches = new Map<number, Stretch[]>(), vertices = positions.length / 3
+  // side: the corner of the face at hand across from the side; k and m: the corners of the vertex's part it runs between.
+  const keep = (face: number, side: number, k: number, m: number, site: number) => {
+    const [start, end, along] = [[b, c, wc], [c, a, wa], [a, b, wb]][side] as [number, number, number[]]
+    const [low, high] = [Math.min(along[k], along[m]), Math.max(along[k], along[m])]
+    const key = Math.min(start, end) * vertices + Math.max(start, end), list = stretches.get(key)
+    const stretch = { face, from: start < end ? low : 1 - high, to: start < end ? high : 1 - low, site, shared: false }
+    if (list) list.push(stretch); else stretches.set(key, [stretch])
+  }
   const made: number[] = []
   const pointAt = (k: number) => made[k] < 0 ? made[k] = writer.point(a, b, c, wb[k], wc[k]) : made[k]
 
@@ -95,7 +113,7 @@ export function buildSurfaceVoronoi(positions: Float32Array, indices: Uint32Arra
     visitNear(positions[a * 3], positions[a * 3 + 1], positions[a * 3 + 2], reach + 1e-6, consider)
     // Nearest the middle of the face first: they take a vertex with no part of the face out of the running at once.
     // A long thin face can have hundreds of others within reach.
-    for (let k = 0; k < near.length; k += 3) order.push(k)
+    for (let k = 0; k < near.length; k += 4) order.push(k)
     order.sort((p, q) => near[p] + near[p + 1] + near[p + 2] - near[q] - near[q + 1] - near[q + 2])
     for (let rank = 0; rank < order.length; rank++) {
       const site = order[rank]
@@ -109,7 +127,8 @@ export function buildSurfaceVoronoi(positions: Float32Array, indices: Uint32Arra
         cut(da, db, dc, k)
       }
       const count = wa.length
-      if (count < 3) continue
+      // Rounding can leave a part with no width along a side of the face: it has nothing to draw, and the side isn't its.
+      if (count < 3 || flat(wa) || flat(wb) || flat(wc)) continue
       made.length = 0
       for (let k = 0; k < count; k++) made.push(-1)
       let centerB = 0, centerC = 0
@@ -117,13 +136,35 @@ export function buildSurfaceVoronoi(positions: Float32Array, indices: Uint32Arra
       const center = fans ? writer.point(a, b, c, centerB, centerC) : -1
       for (let k = 0; k < count; k++) {
         const m = k + 1 === count ? 0 : k + 1
-        const border = !onSide(wa, k, m) && !onSide(wb, k, m) && !onSide(wc, k, m)
+        const side = onSide(wa, k, m) ? 0 : onSide(wb, k, m) ? 1 : onSide(wc, k, m) ? 2 : -1
         // The vertex across a border has it too, so only the first of the two draws it.
-        if (border) { if (across[k] > rank) writer.line('borders', pointAt(k), pointAt(m)) }
+        if (side < 0) { if (across[k] > rank) writer.line('borders', pointAt(k), pointAt(m)) }
+        // Along a side of the face, the nearest vertex is almost always one of the side's own ends, at no distance from it.
+        else if (near[site + SIDE_ENDS[side * 2]] && near[site + SIDE_ENDS[side * 2 + 1]]) keep(i, side, k, m, near[site + 3])
         else if (fans) writer.line('spokes', pointAt(k), pointAt(m))
         if (fans) writer.line('spokes', pointAt(k), center)
       }
     }
+  }
+  for (const [key, list] of stretches) {
+    const end = key % vertices
+    // A place along the side, as a point of one of its faces.
+    const place = (face: number, t: number) => {
+      const [first, second, third] = indices.subarray(face, face + 3), share = (v: number) => v === end ? t : v * vertices + end === key ? 1 - t : 0
+      return writer.point(first, second, third, share(second), share(third))
+    }
+    const draw = (kind: 'borders' | 'spokes', face: number, from: number, to: number) => writer.line(kind, place(face, from), place(face, to))
+    list.sort((p, q) => p.from - q.from)
+    list.forEach((p, k) => {
+      for (let m = k + 1; m < list.length && list[m].from < p.to - 1e-7; m++) {
+        const q = list[m]
+        // One cell on both sides is no border, nor are two vertices in one place, which have a cell between them.
+        if (!squaredDistance(p.site, q.site)) continue
+        p.shared = q.shared = true
+        draw('borders', p.face, q.from, Math.min(p.to, q.to))
+      }
+      if (fans && !p.shared) draw('spokes', p.face, p.from, p.to)
+    })
   }
   return writer.finish()
 }

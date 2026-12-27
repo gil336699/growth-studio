@@ -64,6 +64,32 @@ describe('the cells of an uploaded surface', () => {
     expect(length).toBeCloseTo(2 * side * side, 4)
   })
 
+  it('draws a border that runs along an edge of the mesh', () => {
+    // Two faces that mirror each other across their long side, folded there: their far corners are the nearest vertices to
+    // the middle of it, one from each side, so their cells meet along the side. 0.20.0 took it for a side of the faces.
+    const kite = [-1, 0, 0, 1, 0, 0, 0, 0.3, 0.1, 0, -0.3, 0.1], faces = [0, 1, 2, 1, 0, 3]
+    // How much of the lines runs along the side.
+    const along = (positions: number[], indices: number[], fans: boolean) => {
+      const diagram = buildSurfaceVoronoi(Float32Array.from(positions), Uint32Array.from(indices), fans)
+      return [diagram.borders, diagram.spokes].map(kind => {
+        const lines = placeLines(diagram, kind, positions)
+        let length = 0
+        for (let s = 0; s < lines.length; s += 6) if ([1, 2, 4, 5].every(k => Math.abs(lines[s + k]) < 1e-7)) length += Math.abs(lines[s + 3] - lines[s])
+        return length
+      })
+    }
+    // From where the far corners come nearer than the side's ends, 0.45 from the middle, and once, not from each face. The
+    // rest of the side has lines only in Cell fans, one for each face.
+    const [borders, spokes] = along(kite, faces, true)
+    expect(borders).toBeCloseTo(0.9, 6)
+    expect(spokes).toBeCloseTo(2 * 1.1, 6)
+    expect(along(kite, faces, false)).toEqual([borders, 0])
+    // Under the middle of the side, two vertices in one place, each in a face of its own. Theirs is the nearest place from
+    // both sides, so it has a single cell there, and no border runs through it.
+    const apart = [0, 0, -0.05, 0.1, 0.1, -2, -0.1, 0.1, -2, 0, 0, -0.05, 0.1, -0.1, -2, -0.1, -0.1, -2]
+    expect(along([...kite, ...apart], [...faces, 4, 5, 6, 7, 9, 8], false)[0]).toBe(0)
+  })
+
   it('draws the lines 0.20.0 drew, where folds touch and across long thin faces too', () => {
     const { positions, indices } = foldedSheets()
     const old = build0200(positions, indices), diagram = buildSurfaceVoronoi(positions, indices, true)
