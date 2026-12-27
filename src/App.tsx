@@ -498,6 +498,8 @@ export function App() {
     setProjectStatus('')
     setProjectError('')
   }
+  // A model that's opened comes into view, wherever the camera was left with the one before.
+  const frame = () => setCameraKey(k => k + 1)
   // An open surface, the default disk or an upload, grows from its rims. Coming from a closed shape, the settings go back
   // to the sheet's defaults, since the Brain folds recipe's core and stiff sheet don't suit a sheet. Otherwise they stay,
   // to reuse on a new file.
@@ -509,6 +511,7 @@ export function App() {
     setInput(source)
     setMechanics(settings)
     adopt(fresh)
+    frame()
     if (fromClosed) { setThickness(THICKNESS_DEFAULTS); setStopAt(STOP_DEFAULTS); setPhases([]) }
     setSolidAside(false)
     setCenterExport(false)
@@ -536,6 +539,8 @@ export function App() {
     setInput(source)
     setMechanics(settings)
     adopt(fresh)
+    // Fold size can swap the brain for the same one meshed anew: the view stays.
+    if (!(source.brain && input?.brain)) frame()
     setFoldChoice(size)
     setStopAt(BRAIN_STOP)
     setPhases([])
@@ -767,6 +772,7 @@ export function App() {
       stopPlayback()
       setInput(project.source)
       adopt(restored)
+      frame()
       setNearlyClosed(false)
       // The fold size growth was using, which differs from the starting shape's if it changed while growing, and the
       // edge length it was prepared at, which a finer fold size raised the vertex limit from.
@@ -988,7 +994,7 @@ export function App() {
     else if (key === ']') setBrush(b => ({ ...b, radius: Math.min(0.6, +(b.radius * 1.15).toFixed(3)) }))
     else if (key === 'g' || key === 'G') chooseOverlay(OVERLAYS[(OVERLAYS.indexOf(overlay) + 1) % OVERLAYS.length])
     else if (key === 'p' || key === 'P') { if (overlay === 'print') setOverlay(beforePrint.current); else chooseOverlay('print') }
-    else if (key === 'f' || key === 'F') setCameraKey(k => k + 1)
+    else if (key === 'f' || key === 'F') frame()
     else if (['1', '2', '3', '4'].includes(key)) chooseView((['smooth', 'triangles', 'cells', 'fans'] as DiskView[])[Number(key) - 1])
     else if (key === 'Escape') setTool('orbit')
     else if (key === '?') setShowHelp(true)
@@ -1221,7 +1227,7 @@ export function App() {
           : `${edgeChoices.length ? `${edgeChoices.length} ${edgeChoices.length === 1 ? 'loop' : 'loops'} chosen. ` : ''}${touchScreen ? 'Tap an edge to add its loop, or tap it again to remove it' : 'Click an edge to choose its loop · Shift-click adds · Option-click removes'}`}
         onTool={setTool} onBrush={setBrush} onUndo={undoStroke} onOverlay={chooseOverlay} onView={chooseView} onGhost={setGhost}
         printAngle={printAngle} printReadout={printReadout} changing={active} onPrintAngle={setPrintAngle} onBelow={() => setBelowKey(k => k + 1)}
-        onFrame={() => setCameraKey(k => k + 1)} />
+        onFrame={frame} />
       {showQuickStart && <section className="quick-start glass" aria-labelledby="quick-start-title">
         <h2 id="quick-start-title">Quick start</h2>
         <ol>

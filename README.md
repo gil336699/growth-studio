@@ -41,7 +41,7 @@ On tablets the 3D view sits on top, with both panels below it. On phones everyth
 
 ## Help in the app
 
-- **Hover any control**, or move to it with Tab, to see a short description of what it does, with its keyboard shortcut. Buttons that are unavailable say why, for example why Play is off.
+- **Hover any control**, or move to it with Tab, to see a short description of what it does, with its keyboard shortcut. If Tab passes over the buttons in Safari, press Option-Tab, or turn on Keyboard navigation in the Mac's Keyboard settings. Buttons that are unavailable say why, for example why Play is off.
 - **Terms with a dotted underline**, such as Target strain, explain themselves on hover, with Tab, or with a tap.
 - **Quick start** shows four steps on the first visit, from picking a surface to exporting a print, and closes the first time you press Play growth. Reopen it from the **?** button.
 
@@ -183,7 +183,7 @@ To grow a vase that prints without supports, let it grow upward: under **Simulat
 | Repel distance and strength | How far apart folds in the growth field stay when they meet, 0 to 12 mm, and how quickly they are pushed back. For printing, folds closer than your nozzle width, about 0.4 mm, fuse, and on a sheet the wall fills the gap too. On the default disk the millimeters are for the starting disk at its print size. |
 | Remesh edge length, Mesh detail limit (Simulation › Advanced) | How long an edge gets before growth splits it, and how many vertices the mesh can have in all. **No limit** lets growth keep refining up to 240,000 vertices, about 480,000 triangles: as large a sheet as Growth Studio can open again. |
 
-The **Form** tab reports waves on each growing rim, size compared with the start, and dimensions in millimeters. The **Color** menu above the 3D view switches the overlay between the growth field, growth so far, recent contact, and the [print check](#print-check), and **Ghost** shows the starting shape. **Frame** goes back to the first view, and farther out when the model has outgrown it, so all of it shows between the panels.
+The **Form** tab reports waves on each growing rim, size compared with the start, and dimensions in millimeters. The **Color** menu above the 3D view switches the overlay between the growth field, growth so far, recent contact, and the [print check](#print-check), and **Ghost** shows the starting shape. **Frame** goes back to the first view, and farther out when the model has outgrown it, so all of it shows between the panels. A model or project you open is framed the same way.
 
 The **Mesh** menu sets what is drawn on the surface: nothing (**Surface**), the **Triangles** that grow, **Voronoi** cells, or **Cell fans**, the cells with lines to their centers. A cell is the part of the surface nearer to one vertex than to any other. On the default disk that is measured on the flat disk it started as, so the pattern grows with the sheet. On an upload it's measured in a straight line on the shape as it is now, so a cell can take in a patch across a thin wall or a narrow gap. A print solid has no such lines, so choosing one of those views puts the solid aside until you choose Surface again.
 

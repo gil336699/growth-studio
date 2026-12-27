@@ -340,6 +340,10 @@ export function Viewport(props: SheetProps & {
   useEffect(() => {
     const orbit = controls.current
     if (!props.cameraKey || !orbit) return
+    // The view glides on for a moment after a drag, and would drift away from here: an update without damping ends that.
+    orbit.enableDamping = false
+    orbit.update()
+    orbit.enableDamping = true
     orbit.reset()
     const points = framed.current.positions, camera = orbit.object as PerspectiveCamera
     const boxes = (name: string) => [...document.querySelectorAll(name)].map(element => element.getBoundingClientRect())
