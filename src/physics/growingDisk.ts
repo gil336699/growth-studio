@@ -1,3 +1,4 @@
+import { flatBottom } from './flatBottom'
 import { createFlatShellBending } from './flatShellBending'
 import { independentOrder } from './independentOrder'
 import { CONTACT_DEFAULTS, createDiskSelfContact } from './diskSelfContact'
@@ -35,6 +36,9 @@ export const DISK_DEFAULTS = {
   // 1 holds the parts that don't grow exactly where they are, as gravity does, so an erased flat bottom stays on the bed
   // while the rest folds. 0 lets them move with the growing parts. Gravity holds them either way.
   holdStill: 0,
+  // 1 holds only the flat bottom the model stands on, where it doesn't grow, so it stays flat on the bed while the walls
+  // move with the folds. Without a flat bottom it holds nothing.
+  holdBottom: 0,
 }
 
 // The most vertices growth adds with No limit. A grown surface has about two triangles per vertex (2V − 4 + 4 per
@@ -378,6 +382,7 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
     const preparedVertices = positions.length / 3 - (snapshot?.splits ?? 0)
     growthBudget = Math.max(growthBudget, preparedVertices + Math.min(1200, Math.max(600, preparedVertices)))
   }
+  const bottom = flatBottom(rest, indices)
   const baseBudget = snapshot?.baseBudget ?? growthBudget
   const preparationSplits = snapshot?.preparationSplits ?? splits
   intersects.setExempt(ignoredOverlaps)
@@ -670,6 +675,8 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
     get lastMotion() { return lastMotion },
     get lastContactCorrections() { return lastContactCorrections },
     get stepStatus() { return stepStatus },
+    // Whether the model stands on a flat bottom, which Hold bottom can hold.
+    get standsFlat() { return bottom !== null },
     step(grow: boolean) {
       if (layers.some(isTimed)) refreshField()
       if (!fieldActive && acceptedGrowth === 0 && !startsLater(layers, clock)) return
@@ -689,13 +696,14 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
       }
       // Gravity loads only the growth field. Hold the rest of the model in place so the load
       // bends the growing region instead of dragging the whole model along the pull. Hold still does the same without
-      // the load.
+      // the load, and Hold bottom does it for the flat bottom only.
       const anchored: number[] = []
-      if (mechanics.gravity > 0 || mechanics.holdStill > 0) {
+      const holdsAll = mechanics.gravity > 0 || mechanics.holdStill > 0
+      if (holdsAll || (mechanics.holdBottom > 0 && bottom)) {
         for (let vertex = 0; vertex < field.length; vertex++) {
           const weight = field[vertex]
           if (weight === 0) {
-            anchored.push(vertex * 3)
+            if (holdsAll || rest[vertex * 3 + 1] <= bottom!.level) anchored.push(vertex * 3)
             continue
           }
           if (!(mechanics.gravity > 0)) continue

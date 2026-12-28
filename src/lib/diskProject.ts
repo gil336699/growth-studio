@@ -82,7 +82,7 @@ const ranges: Record<keyof typeof DISK_DEFAULTS, [number, number]> = {
   gravity: [0, 1], gravityTilt: [0, 180], gravityHeading: [0, 359],
   // Repel distance is set in mm, 0 to 12 mm: on a small STL that can be many model units.
   compoundGrowth: [0, 1], repelDistance: [0, 24], repelStrength: [0.1, 1], detailScale: [1, 4],
-  coreStiffness: [0, 0.05], coreGrowth: [0, 1], holdStill: [0, 1],
+  coreStiffness: [0, 0.05], coreGrowth: [0, 1], holdStill: [0, 1], holdBottom: [0, 1],
   // Fold size made finer while growing: up to MAX_BUDGET_SCALE in lib/brain.
   budgetScale: [1, 4],
   unlimitedDetail: [0, 1],

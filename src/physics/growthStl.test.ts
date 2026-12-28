@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
-import { createGrowingDisk } from './growingDisk'
+import { createGrowingDisk, DISK_DEFAULTS } from './growingDisk'
+import { createLayer } from './growthLayers'
 import { growthExportPositions, readGrowthStl } from './growthStl'
 import { exportBinaryStl, exportObj } from '../lib/meshExport'
 import { balanceSurfaceTriangles } from './balanceSurfaceTriangles'
@@ -71,4 +72,34 @@ it('undoes a brush stroke on a closed surface without leaving a growth field', (
   shell.undoBrush()
   expect(shell.field).toEqual(before)
   expect(shell.hasPaint).toBe(false)
+})
+
+it('opens a cup with flat, upright sides without calling it crossed, and holds only its flat bottom', () => {
+  // 46 sides, 36 mm across and 52 mm high. Until 0.22.0 it opened with "The starting surface crosses itself".
+  const ring = 46, rows = 8, r = 18, height = 52, points = [0, 0, 0], faces: number[] = [], at = (j: number, k: number) => 1 + j * ring + k % ring
+  for (let j = 0; j <= rows; j++) for (let k = 0; k < ring; k++) {
+    const turn = 2 * Math.PI * k / ring
+    points.push(Math.fround(Math.cos(turn)) * r, Math.fround(height / r * j / rows) * r, Math.fround(Math.sin(turn)) * r)
+  }
+  for (let k = 0; k < ring; k++) faces.push(0, at(0, k + 1), at(0, k))
+  for (let j = 0; j < rows; j++) for (let k = 0; k < ring; k++) faces.push(at(j, k), at(j, k + 1), at(j + 1, k + 1), at(j, k), at(j + 1, k + 1), at(j + 1, k))
+  const bytes = exportBinaryStl(Float32Array.from(points), Uint32Array.from(faces), 'cup')
+  const cup = createGrowingDisk(readGrowthStl(bytes, 'cup.stl'))
+  expect(cup.initialOverlap).toBe(false)
+  expect(cup.standsFlat).toBe(true)
+  // The default disk is flat all over, so it has no bottom of its own to hold.
+  expect(createGrowingDisk().standsFlat).toBe(false)
+  // Growth painted on the bottom still grows there: only the rest of it is held.
+  cup.setLayers([createLayer('paint')])
+  cup.setMechanics({ ...DISK_DEFAULTS, growthRate: 0.008, holdBottom: 1 })
+  const middle = [...cup.positions.slice(0, 3)]
+  cup.paintStroke(cup.brushFootprint([...cup.indices].indexOf(0) / 3 | 0, middle, 0.12), 'paint')
+  for (let step = 0; step < 60; step++) cup.step(true)
+  const low = Math.min(...cup.rest.filter((_, p) => p % 3 === 1)), moved = { held: 0, grown: 0 }
+  for (let v = 0; v < cup.field.length; v++) if (cup.rest[v * 3 + 1] < low + 1e-6) {
+    const kind = cup.field[v] > 0 ? 'grown' : 'held'
+    moved[kind] = Math.max(moved[kind], Math.hypot(...[0, 1, 2].map(axis => cup.positions[v * 3 + axis] - cup.rest[v * 3 + axis])))
+  }
+  expect(moved.held).toBe(0)
+  expect(moved.grown).toBeGreaterThan(0.01)
 })

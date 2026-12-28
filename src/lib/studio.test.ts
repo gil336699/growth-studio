@@ -80,7 +80,9 @@ describe('applying one preset after another', () => {
     const start = { ...fresh, flatBottom }
     expect(settings(use(start, 'brain')).mechanics.detailScale).toBe(3.5)
     for (const { id: first } of PRESETS) for (const { id: second } of PRESETS) {
-      expect(use(start, second).mechanics.holdStill, second).toBe(flatBottom ? 1 : 0)
+      // Brain folds holds everything it leaves out, the other presets only the bottom.
+      const { holdStill, holdBottom } = use(start, second).mechanics
+      expect([holdStill, holdBottom], second).toEqual(!flatBottom ? [0, 0] : second === 'brain' ? [1, 0] : [0, 1])
       const alone = settings(use(start, second)), after = use(use(start, first), second)
       expect(settings(after), `${second} after ${first}`).toEqual(alone)
       expect(settings(use(use(after, first), second)), `${first} and ${second}, twice`).toEqual(alone)
@@ -109,13 +111,13 @@ describe('applying one preset after another', () => {
     const on = { ...use(fresh, 'brain'), grown: true }, next = use(on, 'lettuce'), mesh = Object.fromEntries(FOLD_MESH.map(name => [name, on.mechanics[name]]))
     expect(next.mechanics).toEqual({ ...DISK_DEFAULTS, ...mesh, ...built('lettuce').mechanics })
     expect(takeOff(next.mechanics, next.last, FOLD_MESH)).toEqual({ ...DISK_DEFAULTS, ...built('lettuce').mechanics })
-    // A flat bottom stays held through that Reset, since the preset in use holds it too. One held by hand before stays
-    // held once the preset is taken off, and a hold switched off after it stays off.
-    const pot = use({ ...use({ ...fresh, flatBottom: true }, 'brain'), grown: true }, 'lettuce'), held = { ...DISK_DEFAULTS, holdStill: 1 }
+    // A flat bottom stays held through that Reset, now by the preset in use. One held by hand before stays held once the
+    // preset is taken off, and a hold switched off after it stays off.
+    const pot = use({ ...use({ ...fresh, flatBottom: true }, 'brain'), grown: true }, 'lettuce'), held = { ...DISK_DEFAULTS, holdBottom: 1 }
     expect(takeOff(pot.mechanics, pot.last, FOLD_MESH)).toEqual({ ...held, ...built('lettuce').mechanics })
-    const mine = use({ ...fresh, mechanics: held, flatBottom: true }, 'lettuce'), off = { ...pot.mechanics, holdStill: 0 }
-    expect(takeOff(mine.mechanics, mine.last).holdStill).toBe(1)
-    expect(takeOff(off, pot.last, FOLD_MESH).holdStill).toBe(0)
+    const mine = use({ ...fresh, mechanics: held, flatBottom: true }, 'lettuce'), off = { ...pot.mechanics, holdBottom: 0 }
+    expect(takeOff(mine.mechanics, mine.last).holdBottom).toBe(1)
+    expect(takeOff(off, pot.last, FOLD_MESH).holdBottom).toBe(0)
     // Reset meshes the surface for the folds. It still knows the length it had before them, however often they are chosen.
     expect(use({ ...on, grown: false, edge: on.mechanics.remeshLength }, 'brain').last!.edge).toBe(fresh.edge)
   })

@@ -59,7 +59,7 @@ export function createDiskSession(disk: GrowingDisk, options: {
   mechanics?: Mechanics
   createWorker?: () => WorkerLike
 }) {
-  const { source, createWorker = simulationWorker } = options
+  const { source, createWorker = simulationWorker } = options, standsFlat = disk.standsFlat
   let core: GrowingDisk | null = disk
   let mechanics = { ...(options.mechanics ?? DISK_DEFAULTS) }
   disk.setMechanics(mechanics)
@@ -208,6 +208,8 @@ export function createDiskSession(disk: GrowingDisk, options: {
     get openRims() { return core ? core.openRims : mirror!.openRims },
     get layers(): GrowthLayer[] { return core ? core.layers : structuredClone(mirror!.layers) },
     get initialOverlap() { return core ? core.initialOverlap : mirror!.initialOverlap },
+    // The same for as long as the model is open: growth never moves the starting shape.
+    get standsFlat() { return standsFlat },
     // Counted on request, and only needed while the starting surface still blocks playback.
     get startingCrossings() { return core ? core.startingCrossings : 0 },
     get ignoringOverlaps() { return core ? core.ignoringOverlaps : mirror!.ignoringOverlaps },

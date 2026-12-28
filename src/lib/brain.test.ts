@@ -241,27 +241,37 @@ describe('flatBottomErase', () => {
 
   it('stays exactly where it stands as a rim preset grows, and bends without the hold', () => {
     const { rest, indices } = pot(), of = (id: string) => PRESETS.find(preset => preset.id === id)!
-    // How far the bottom and the rim move in 120 steps, as a share of the pot's radius. This pot's flat, upright sides
-    // also made the held presets stop for good at the first steps (see diskSelfContact's gapBetween).
+    // How far the bottom, the middle of the wall and the rim move in 120 steps, as a share of the pot's radius. This pot's
+    // flat, upright sides also made presets with the hold stop for good at the first steps (see gapBetween).
     const grow = (id: string, flatBottom: boolean) => {
       const disk = createGrowingDisk({ positions: rest, indices }), built = of(id).build(disk.openRims.length)
       const now = { mechanics: DISK_DEFAULTS, stopAt: built.stopAt, phases: [], grown: false, edge: DISK_DEFAULTS.remeshLength, flatBottom }
       disk.setMechanics(applyPresetTo(now, id, built, null).made)
       disk.setLayers(built.layers)
       for (let step = 0; step < 120; step++) disk.step(true)
-      let bottom = 0, rim = 0
+      // Then the growing layers are hidden and the sheet relaxes: its folds still settle, on a bottom that stays put.
+      const grown = disk.positions.slice()
+      disk.setLayers(built.layers.map(layer => ({ ...layer, visible: false })))
+      for (let step = 0; step < 40; step++) disk.step(false)
+      const relaxed = Math.max(...disk.positions.map((value, i) => Math.abs(value - grown[i])))
+      let bottom = 0, wall = 0, rim = 0
       for (let p = 0; p < disk.rest.length; p += 3) {
         const moved = Math.hypot(...[0, 1, 2].map(axis => disk.positions[p + axis] - disk.rest[p + axis])), y = disk.rest[p + 1]
         if (y < 1e-6) bottom = Math.max(bottom, moved)
+        if (y > 0.5 && y < 1) wall = Math.max(wall, moved)
         if (y > 2 - 1e-6) rim = Math.max(rim, moved)
       }
-      return { bottom, rim }
+      return { bottom, wall, rim, relaxed }
     }
     for (const id of ['lettuce', 'petal', 'coral', 'collar', 'bloom']) {
       const held = grow(id, true)
       expect(held.bottom, id).toBe(0)
       expect(held.rim, id).toBeGreaterThan(0.02)
     }
+    // Only the bottom: the wall above it still moves with the folds, and grown folds still relax.
+    const lettuce = grow('lettuce', true)
+    expect(lettuce.wall).toBeGreaterThan(0.0005)
+    expect(lettuce.relaxed).toBeGreaterThan(0.001)
     expect(grow('lettuce', false).bottom).toBeGreaterThan(0.0005)
   })
 })

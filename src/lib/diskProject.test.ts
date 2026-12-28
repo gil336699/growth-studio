@@ -136,6 +136,7 @@ it('opens projects saved before newer mechanics settings existed', () => {
   delete legacy.mechanics.repelStrength
   delete legacy.mechanics.detailScale
   delete legacy.mechanics.holdStill // before 0.13.1: it opens with Hold still off
+  delete legacy.mechanics.holdBottom // before 0.22.0
   delete legacy.disk.baseBudget
   delete legacy.disk.growthThrottle
   expect(deserializeDiskProject(JSON.stringify(legacy)).mechanics).toEqual(DISK_DEFAULTS)

@@ -243,6 +243,7 @@ export function App() {
   // Millimeters per solver unit: an STL's own, or the default disk at its print size, for settings shown in mm.
   const mmPerUnit = input ? input.scale : printScale(disk.referencePositions, null, thickness.size)
   const repelMm = mechanics.repelDistance * mmPerUnit
+  const restHeld = mechanics.gravity > 0 || mechanics.holdStill > 0, bottomHeld = mechanics.holdBottom > 0 && disk.standsFlat
   const selectedLayer = layers.find(layer => layer.id === selectedLayerId) ?? layers[0]
 
   // Thickness for printing: a wall on one or both sides of the surface, closed along the open rims.
@@ -561,8 +562,6 @@ export function App() {
     setSavedPoint({ step: 0, edits })
   }
   const HELD = 'Its flat bottom is held still.'
-  // With a rim preset. On a low dish the growing band can reach onto the bottom, so this doesn't promise it stays flat.
-  const HELD_REST = 'The parts that don\'t grow are held still.'
   // A closed shape, the built-in brain or an upload, grows over its whole surface with the Brain folds recipe: over a soft
   // core, until step 420, with its print solid shown. A flat bottom doesn't grow and is held still. Layers, growth
   // settings and print settings are replaced; other settings stay. Returns the end of the notice about it.
@@ -977,8 +976,8 @@ export function App() {
     const preset = PRESETS.find(p => p.id === id)
     if (!preset) return
     const built = preset.build(rims.length), last = applied.current, folds = id === 'brain'
-    // A shape standing on a flat bottom keeps standing flat on the bed: every preset holds what doesn't grow still. The
-    // built-in brain has its own erase, and a rim preset on a shape without rims grows nothing.
+    // A shape standing on a flat bottom keeps standing flat on the bed: every preset holds the bottom still. The built-in
+    // brain has its own erase, and a rim preset on a shape without rims grows nothing.
     const bottom = input && !input.brain && (folds || rims.length) ? flatBottomErase(disk.referencePositions, disk.indices) : null
     const next = applyPresetTo({ mechanics, stopAt, phases, grown, edge: preparedEdge.current, flatBottom: Boolean(bottom) }, id, built, last)
     // Brain folds grows at the chosen fold size, over the whole surface, so it also keeps the bottom and the lowest fifth
@@ -1006,7 +1005,7 @@ export function App() {
     setSelectedLayerId(built.layers[0]?.id ?? null)
     setPhases(next.phases.made)
     setStopAt(built.stopAt)
-    setNotice(`Applied ${preset.name}.${bottom ? ` ${folds ? HELD : HELD_REST}` : ''}`, built.phases ? 'phases' : 'play')
+    setNotice(`Applied ${preset.name}.${bottom ? ` ${HELD}` : ''}`, built.phases ? 'phases' : 'play')
   }
   const useVariant = (snapshot: DiskSnapshot, variantMechanics: Mechanics, variantLayers: GrowthLayer[]) => {
     stopPlayback()
@@ -1249,16 +1248,21 @@ export function App() {
             onChange={value => change('coreGrowth', value)} />
         </details></section>
 
-        <section><details><summary data-tip="Pull the growing area in one direction, so folds droop or lean. The rest of the model stays put.">Gravity{mechanics.gravity > 0 ? ` · ${percent(mechanics.gravity)}` : mechanics.holdStill > 0 ? ' · rest held still' : ''}</summary>
+        <section><details><summary data-tip="Pull the growing area in one direction, so folds droop or lean. The rest of the model stays put.">Gravity{mechanics.gravity > 0 ? ` · ${percent(mechanics.gravity)}` : mechanics.holdStill > 0 ? ' · rest held still' : bottomHeld ? ' · bottom held' : ''}</summary>
           <Slider label="Strength" value={mechanics.gravity} display={percent(mechanics.gravity)} min={0} max={1} step={0.01}
             title="How hard the pull is. It acts on the growth field only." onChange={value => change('gravity', value)} />
           <Slider label="Tilt from down" value={mechanics.gravityTilt} display={`${mechanics.gravityTilt}°`} min={0} max={180} step={1}
             title="Aims the pull away from straight down." onChange={value => change('gravityTilt', value)} />
           <Slider label="Heading" value={mechanics.gravityHeading} display={`${mechanics.gravityHeading}°`} min={0} max={359} step={1}
             title="Rotates a tilted pull around the vertical axis." onChange={value => change('gravityHeading', value)} />
+          <label data-tip={!disk.standsFlat ? 'Only for a model that stands on a flat bottom.'
+            : restHeld ? `${mechanics.gravity > 0 ? 'Gravity' : 'Hold parts that don\'t grow'} already holds the bottom.`
+              : 'Keep the flat bottom where it is, except where it grows, so it lies flat on the print bed. The walls still move with the folds.'}>
+            <span>Hold the flat bottom <input type="checkbox" checked={restHeld ? disk.standsFlat : bottomHeld} disabled={restHeld || !disk.standsFlat}
+              onChange={event => change('holdBottom', event.currentTarget.checked ? 1 : 0)} /></span></label>
           <label data-tip={mechanics.gravity > 0 ? 'Gravity already holds the parts that don\'t grow in place.'
-            : 'Hold the parts that don\'t grow exactly where they are, so an erased flat bottom stays on the bed while the rest folds.'}>
-            <span>Hold parts that don't grow <input type="checkbox" checked={mechanics.gravity > 0 || mechanics.holdStill > 0} disabled={mechanics.gravity > 0}
+            : 'Hold everything that doesn\'t grow where it is, walls too. Folds usually come out tighter.'}>
+            <span>Hold parts that don't grow <input type="checkbox" checked={restHeld} disabled={mechanics.gravity > 0}
               onChange={event => change('holdStill', event.currentTarget.checked ? 1 : 0)} /></span></label>
         </details></section>
 

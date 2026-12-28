@@ -93,9 +93,9 @@ export const PRESETS: Preset[] = [
 export type Applied = {
   id: string; was: Mechanics; made: Mechanics; stop: { was: StopAt; made: StopAt }; phases: { was: Phase[]; made: Phase[] }; edge: number
 }
-// The mesh Brain folds fits to its folds: edges split at about half the length, and room for many times the points. Not
-// the hold, which every preset turns on for a shape with a flat bottom, so Reset leaves it on.
-export const FOLD_MESH = ['remeshLength', 'detailScale', 'budgetScale'] as const
+// What Brain folds fits to its folds: edges split at about half the length, room for many times the points, and a flat
+// bottom held still.
+export const FOLD_MESH = ['remeshLength', 'detailScale', 'budgetScale', 'holdStill'] as const
 
 // The settings without what the preset set, or without only those of it that are named.
 export function takeOff(now: Mechanics, preset: Applied | null, names: readonly (keyof Mechanics)[] = Object.keys(now) as (keyof Mechanics)[]): Mechanics {
@@ -110,14 +110,15 @@ export const takeOffPhases = (now: Phase[], preset: Applied | null) => preset &&
 
 // What applying a preset makes of the settings: its own, over those of before the last preset. Once the surface has grown
 // they go over the ones in use, since the mesh Brain folds refined has more points than a sheet's limit. A preset without
-// phases of its own keeps yours. flatBottom: the shape stands on one and has a rim to grow, so what doesn't grow is held
-// still. Otherwise the whole sheet settles as its rim grows, and the bottom bends: by up to 0.6 mm on a vase base with
-// Lettuce edge, and by 2.3 mm with Coral, which left 0.7 of its 28 cm² on the bed.
+// phases of its own keeps yours. flatBottom: the shape stands on one and has a rim to grow, so it is held still. Otherwise
+// the whole sheet settles as its rim grows, and the bottom bends: by up to 0.6 mm on a vase base with Lettuce edge, and
+// by 2.3 mm with Coral, which left 0.7 of its 28 cm² on the bed. Only the bottom: with everything that doesn't grow held,
+// Lettuce edge's ruffles came out tighter and shallower. Brain folds also holds the part of the wall it leaves out.
 export function applyPresetTo(now: { mechanics: Mechanics; stopAt: StopAt; phases: Phase[]; grown: boolean; edge: number; flatBottom?: boolean }, id: string,
   built: Pick<ReturnType<Preset['build']>, 'mechanics' | 'stopAt' | 'phases'>, last: Applied | null): Applied {
   const was = takeOff(now.mechanics, last), phases = takeOffPhases(now.phases, last)
   return {
-    id, was, made: { ...(now.grown ? now.mechanics : was), ...built.mechanics, ...(now.flatBottom ? { holdStill: 1 } : {}) },
+    id, was, made: { ...(now.grown ? now.mechanics : was), ...built.mechanics, ...(now.flatBottom ? id === 'brain' ? { holdStill: 1 } : { holdBottom: 1 } : {}) },
     stop: { was: takeOffStop(now.stopAt, last), made: built.stopAt }, phases: { was: phases, made: built.phases ?? phases }, edge: last?.edge ?? now.edge,
   }
 }
@@ -135,7 +136,7 @@ export function presetIn(now: { mechanics: Mechanics; stopAt: StopAt; phases: Ph
     .sort((a, b) => kept(b.mechanics).length - kept(a.mechanics).length)
   if (!found) return null
   const { id, mechanics } = found, folds = id === 'brain', was = { ...now.mechanics }
-  for (const name of [...Object.keys(mechanics) as (keyof Mechanics)[], ...folds ? [...FOLD_MESH, 'holdStill'] as const : []]) was[name] = DISK_DEFAULTS[name]
+  for (const name of [...Object.keys(mechanics) as (keyof Mechanics)[], ...folds ? FOLD_MESH : []]) was[name] = DISK_DEFAULTS[name]
   const stop = all.find(({ stopAt }) => stopAt.kind === now.stopAt.kind && stopAt.value === now.stopAt.value)?.stopAt ?? found.stopAt
   const phases = all.find(preset => preset.phases && samePhases(preset.phases, now.phases))?.phases ?? found.phases ?? []
   return { id, was, made: { ...now.mechanics, ...mechanics }, stop: { was: STOP_DEFAULTS, made: stop }, phases: { was: [], made: phases }, edge: folds ? DISK_DEFAULTS.remeshLength : edge }
