@@ -391,15 +391,20 @@ button.term:active:not(:disabled) { transform: none; }
 /* Two lines fit beside the 32 px playback buttons. A longer message takes a third, and the dock grows with it. */
 .timeline-status { flex: 1; min-width: 0; padding: 0 4px; overflow: hidden; color: var(--label-2); font-size: 12px; line-height: 15px;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; text-wrap: balance; }
-/* In a dock too narrow for all of them, the status gets a line of its own under the buttons. Beside them it had 8 to 160 px
-   in a window 900 to 1050 px wide, and with phases, whose Run phases button stands there too, up to 1350 px. */
-@container timeline (max-width: 600px) {
+/* The status needs about 340 px for its longest message. In a dock too narrow for that, less so with phases, whose Run phases
+   button stands there too, it gets a line of its own under the buttons; beside them it had as little as 8 px. Where many
+   messages take two lines there's always room for two, so Play stays put under the pointer and the scrubber under the
+   finger. */
+@container timeline (max-width: 770px) {
   .timeline-head { flex-wrap: wrap; }
-  .timeline-status { order: 5; flex-basis: 100%; padding-top: 4px; }
+  .timeline-status { order: 5; flex-basis: 100%; padding-top: 4px; -webkit-box-pack: center; }
 }
-@container timeline (max-width: 760px) {
+@container timeline (max-width: 920px) {
   .timeline-head:has(> .primary) { flex-wrap: wrap; }
-  .timeline-head:has(> .primary) > .timeline-status { order: 5; flex-basis: 100%; padding-top: 4px; }
+  .timeline-head:has(> .primary) > .timeline-status { order: 5; flex-basis: 100%; padding-top: 4px; -webkit-box-pack: center; }
+}
+@container timeline (max-width: 640px) {
+  .timeline-status { min-height: 34px; }
 }
 .playback-status[data-warning='true'] { color: var(--orange-text); font-weight: 600; }
 .phases-toggle { flex: none; min-height: var(--target); padding: 0 12px; font-weight: 500; }
@@ -506,8 +511,6 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   .placing-bar { justify-content: space-between; flex-wrap: nowrap; border-radius: 22px; }
   /* The scrubber gets a full line. */
   .timeline-controls { flex-wrap: wrap; }
-  /* Room for two lines, so a longer status doesn't push the scrubber down under the finger. */
-  .timeline-status { min-height: 34px; -webkit-box-pack: center; }
   .timeline-scrub { flex: 1 1 100%; }
   .timeline-readout { flex: 1; text-align: left; }
 }

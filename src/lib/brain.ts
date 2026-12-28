@@ -1,6 +1,6 @@
 // The built-in brain, the growth recipe behind the Instagram reel (the Brain folds preset), and Fold size, which sets
 // how big folds grow over a whole surface on any shape. See docs/brain-mode.md.
-import { flatBottom } from '../physics/flatBottom'
+import { flatBottom, isFlatSheet } from '../physics/flatBottom'
 import { DISK_DEFAULTS } from '../physics/growingDisk'
 import { createLayer, type GrowthLayer } from '../physics/growthLayers'
 import type { BrainInfo, GrowthStlSource } from '../physics/growthStl'
@@ -103,10 +103,11 @@ export function brainErase(rest: ArrayLike<number>) {
 // the bed. Full erase on the bottom and the lowest fifth of the wall, fading out by 30% of the height; above that it grows
 // as usual. With Hold still on, the erased part then stays put: on a pen holder grown 300 steps, its bottom moved 0.00 mm
 // and stayed the lowest point, where erasing only up to 8% let folds sag 12.5 mm below it. It is ordinary painted
-// erase, so the brush can change it. Null when the shape doesn't stand on a flat bottom.
+// erase, so the brush can change it. Null when the shape doesn't stand on a flat bottom, or is a flat sheet, of which
+// nearly nothing would grow.
 export function flatBottomErase(rest: ArrayLike<number>, indices: ArrayLike<number>): Float32Array | null {
   const bottom = flatBottom(rest, indices)
-  if (!bottom) return null
+  if (!bottom || isFlatSheet(rest, indices)) return null
   const erase = new Float32Array(rest.length / 3)
   for (let v = 0; v < erase.length; v++) erase[v] = 1 - smooth(0.2, 0.3, (rest[v * 3 + 1] - bottom.low) / bottom.height)
   return erase

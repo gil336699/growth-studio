@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { flatBottom, heldBottom } from './flatBottom'
+import { flatBottom, heldBottom, isFlatSheet } from './flatBottom'
 
 // A shape turned about Y from rings of [radius, height], closed at the bottom with a fan when the first radius is 0.
 function lathe(profile: [number, number][], sides = 64) {
@@ -33,13 +33,23 @@ describe('flatBottom', () => {
     expect(flatBottom([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1, 2])).toBeNull()
   })
 
-  it('takes a sheet that is flat but for a small bump or lip for a flat sheet, and a plate with a low rim for a plate', () => {
-    const stands = (profile: [number, number][]) => { const { rest, indices } = lathe(profile); return flatBottom(rest, indices) !== null }
-    expect(stands([[0, 4], [8, 4], [12, 0], [50, 0]]), 'bump').toBe(false)
-    expect(stands([[0, 0], [48, 0], [50, 1]]), 'lip').toBe(false)
-    expect(stands([[0, 0], [45, 0], [55, 5]]), 'plate').toBe(true)
-    // An upright wall counts too, though it covers nothing seen from below.
-    expect(stands([[0, 0], [45, 0], [45, 15]]), 'tray').toBe(true)
+  it('tells a flat sheet with a small bump, a low lip or rounding noise from something that stands', () => {
+    const kind = (profile: [number, number][], noise = 0) => {
+      // Welded, as an upload is: the points of a ring of radius 0 are one, and faces between two of them go.
+      const { rest, indices: loose } = lathe(profile), at = loose.map(i => profile[Math.floor(i / 64)][0] ? i : i - i % 64)
+      const indices = at.filter((_, i) => new Set(at.slice(i - i % 3, i - i % 3 + 3)).size === 3), y = rest.map((value, i) => i % 3 === 1 && i >= 2 * 64 * 3 ? value + noise : value)
+      return flatBottom(y, indices) === null ? 'no bottom' : isFlatSheet(y, indices) ? 'sheet' : 'stands'
+    }
+    expect(kind([[0, 4], [8, 4], [12, 0], [50, 0]]), 'bump').toBe('sheet')
+    expect(kind([[0, 0], [48, 0], [50, 0.9]]), 'lip').toBe('sheet')
+    expect(kind([[0, 0], [25, 0], [50, 0]], 1e-6), 'noise').toBe('sheet')
+    expect(kind([[0, 0], [45, 0], [55, 5]]), 'plate').toBe('stands')
+    expect(kind(cup), 'cup').toBe('stands')
+    // A wide tray with an upright wall has most of its surface in its bottom too, but its edge stands above it.
+    for (const wall of [5, 12, 13]) expect(kind([[0, 0], [50, 0], [100, 0], [100, wall]]), `tray, ${wall} high`).toBe('stands')
+    // A brim lies in the bottom, but most of a hat doesn't. A closed slab has no open edge, however thin.
+    expect(kind([[0, 40], [20, 40], [20, 0], [30, 0]]), 'hat').toBe('stands')
+    expect(kind([[0, 0], [50, 0], [50, 0.05], [0, 0.05]]), 'slab').toBe('stands')
   })
 })
 

@@ -46,7 +46,7 @@ import { readUpload } from './lib/upload'
 import { usePrintCheck } from './lib/usePrintCheck'
 import { usePrintSolid } from './lib/usePrintSolid'
 import { BED_MM, PRINT_ANGLE_DEFAULT } from './lib/printCheck'
-import { heldBottom } from './physics/flatBottom'
+import { heldBottom, isFlatSheet } from './physics/flatBottom'
 
 type Mechanics = typeof DISK_DEFAULTS
 // A surface that already crosses itself can cross in millions of places once thickened, so counting stops here.
@@ -541,13 +541,15 @@ export function App() {
   // An open surface, the default disk or an upload, grows from its rims. Coming from a closed shape, the settings go back
   // to the sheet's defaults, since the Brain folds recipe's core and stiff sheet don't suit a sheet. Otherwise they stay,
   // to reuse on a new file, except what a preset set: its layers go, so its gravity and its stop go with them. The hold
-  // goes by the shape: a flat bottom starts held still, since growth bends it otherwise. Returns the end of the notice
-  // about it.
+  // goes by the shape: a flat bottom starts held still, since growth bends it otherwise, but not that of a flat sheet.
+  // Returns the end of the notice about it.
   const startOpen = (source: GrowthStlSource | null, override: Partial<Mechanics> = {}) => {
     stopPlayback()
     const fromClosed = closedShape
     const settings = { ...(fromClosed ? DISK_DEFAULTS : takeOff(mechanics, applied.current)), ...override }
-    const fresh = freshSurface(source, null, settings, surface => { settings.holdBottom = surface.standsFlat ? 1 : 0 })
+    const fresh = freshSurface(source, null, settings, surface => {
+      settings.holdBottom = surface.standsFlat && !isFlatSheet(surface.rest, surface.indices) ? 1 : 0
+    })
     setInput(source)
     setMechanics(settings)
     adopt(fresh)
@@ -567,7 +569,7 @@ export function App() {
     setProjectError('')
     setProjectStatus('')
     setSavedPoint({ step: 0, edits })
-    const held = heldBottom(fresh, BED_MM / (source?.scale ?? 1))
+    const held = settings.holdBottom > 0 && heldBottom(fresh, BED_MM / (source?.scale ?? 1))
     return held ? ` ${HELD_NOW[held]}` : ''
   }
   // A closed shape, the built-in brain or an upload, grows over its whole surface with the Brain folds recipe: over a soft
@@ -575,7 +577,7 @@ export function App() {
   // settings and print settings are replaced; other settings stay. Returns the end of the notice about it.
   const startClosed = (source: GrowthStlSource, size: FoldSize, keepView = false) => {
     stopPlayback()
-    const settings = { ...brainMechanics(takeOff(mechanics, applied.current), size, sourceRadius(source)), holdStill: 0 }
+    const settings = { ...brainMechanics(takeOff(mechanics, applied.current), size, sourceRadius(source)), holdStill: 0, holdBottom: 0 }
     const fresh = freshSurface(source, brainLayers(Boolean(source.brain)), settings, surface => {
       if (!source.brain && surface.paint.erase.some(value => value > 0)) settings.holdStill = 1
     })

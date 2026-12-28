@@ -237,6 +237,11 @@ describe('flatBottomErase', () => {
     // The same pot with its bottom pushed down into a cone: nothing lies flat at the lowest level.
     const { rest, indices } = pot(false)
     expect(flatBottomErase(rest, indices)).toBeNull()
+    // A flat sheet, 4 wide, with a bump 0.2 high in its middle: nearly all of it would be kept from growing.
+    const sheet: number[] = [], faces: number[] = []
+    for (let j = 0; j <= 20; j++) for (let i = 0; i <= 20; i++) sheet.push(i / 5 - 2, i === 10 && j === 10 ? 0.2 : 0, j / 5 - 2)
+    for (let j = 0; j < 20; j++) for (let i = 0; i < 20; i++) { const a = j * 21 + i; faces.push(a, a + 21, a + 1, a + 1, a + 21, a + 22) }
+    expect(flatBottomErase(sheet, faces)).toBeNull()
   })
 
   it('stays exactly where it stands as a rim preset grows, and bends without the hold', () => {
