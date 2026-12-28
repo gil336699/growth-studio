@@ -1,5 +1,12 @@
 # Growth Studio Changelog
 
+## 0.22.0 2026-12-28
+
+- **Presets keep a flat bottom flat.** On a model that stands on a flat bottom, every preset now turns on **Hold parts that don't grow** (Simulation › Gravity), as Brain folds and gravity already did. Before, the whole sheet settled as its rim grew, and the bottom bent. On a vase base 60 mm across, grown with Lettuce edge, only 12.2 of the bottom's 29.4 cm² touched the bed; now all of it does, and 1.6% of the print needs support instead of 6.8%. With Coral, which bent it by up to 2.3 mm, almost none of it did.
+  - The form changes a little, since the wall below the growing band no longer gives way: on that vase base, its width changes by 2 to 4%. The two Collars, which have gravity, come out exactly as before.
+  - The status says so when you apply one, and the Gravity section shows "rest held still". Turn the switch off to grow as before; Reset leaves it as you set it. Projects you saved keep growing as they did.
+- **Growth no longer stops for good on straight walls.** With gravity or the hold on, a model with flat, upright sides, such as a 24-sided cup, could stop at the first steps and never go on. The test that keeps the surface from passing through itself could call two faces crossing that lay side by side in one flat wall, and held faces never moved out of it. Of 130 random cups grown with the hold on, 2 to 5 stopped that way with each preset; now none does. Models that never met this grow exactly as before: nine of them, grown in full, match 0.19.2 point for point.
+
 ## 0.21.0 2026-12-28
 
 Fixes from three reviews of 0.20.1, by a user, a developer and a UI/UX tester, from a check of what the app's texts claim, from a review of the fixes themselves, and from six checks of what happens between features: one after another, two together, and in the browser, on an iPhone and in the slicer.
