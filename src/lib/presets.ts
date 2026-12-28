@@ -120,16 +120,21 @@ export function applyPresetTo(now: { mechanics: Mechanics; stopAt: StopAt; phase
   }
 }
 
-// The preset in use in a project saved before 0.21.0, which doesn't say: the one whose layers and settings are all still
-// there. What they were before it isn't known, so they go back to a sheet's own. edge: the length its surface was
-// prepared at.
-export function presetIn(now: Mechanics, layers: GrowthLayer[], edge: number): Applied | null {
-  for (const { id, build } of PRESETS) {
-    const { mechanics, stopAt, phases = [], ...built } = build(1), names = Object.keys(mechanics) as (keyof Mechanics)[]
-    if (!built.layers.every(({ kind }) => layers.some(layer => layer.kind === kind)) || names.some(name => now[name] !== mechanics[name])) continue
-    const was = { ...now }
-    for (const name of id === 'brain' ? [...names, ...FOLD_MESH] : names) was[name] = DISK_DEFAULTS[name]
-    return { id, was, made: now, stop: { was: STOP_DEFAULTS, made: stopAt }, phases: { was: [], made: phases }, edge: id === 'brain' ? DISK_DEFAULTS.remeshLength : edge }
-  }
-  return null
+// The preset in use in a project saved before 0.21.0, which doesn't say: the one whose layers are all there, by name, with
+// the most of its settings. Those are taken off again, and the ones changed since stay. What they were before it isn't
+// known, so they go back to a sheet's own. A stop or phases that came with any preset count as this one's, since Bloom
+// kept the stop of the one before it, and the others kept Bloom's phases. edge: the length its surface was prepared at.
+export function presetIn(now: { mechanics: Mechanics; stopAt: StopAt; phases: Phase[] }, layers: GrowthLayer[], edge: number): Applied | null {
+  const all = PRESETS.map(({ id, build }) => ({ id, ...build(1) }))
+  const kept = (mechanics: Partial<Mechanics>) => (Object.keys(mechanics) as (keyof Mechanics)[]).filter(name => now.mechanics[name] === mechanics[name])
+  const [found] = all.filter(preset => preset.layers.every(({ kind, name }) => kind === 'paint' || layers.some(layer => layer.kind === kind && layer.name === name))
+    // A Whole surface layer can be added by hand; the core only comes with Brain folds.
+    && (preset.id !== 'brain' || kept(preset.mechanics).includes('coreStiffness')))
+    .sort((a, b) => kept(b.mechanics).length - kept(a.mechanics).length)
+  if (!found) return null
+  const { id, mechanics } = found, folds = id === 'brain', was = { ...now.mechanics }
+  for (const name of [...Object.keys(mechanics) as (keyof Mechanics)[], ...folds ? FOLD_MESH : []]) was[name] = DISK_DEFAULTS[name]
+  const stop = all.find(({ stopAt }) => stopAt.kind === now.stopAt.kind && stopAt.value === now.stopAt.value)?.stopAt ?? found.stopAt
+  const phases = all.find(preset => preset.phases && samePhases(preset.phases, now.phases))?.phases ?? found.phases ?? []
+  return { id, was, made: { ...now.mechanics, ...mechanics }, stop: { was: STOP_DEFAULTS, made: stop }, phases: { was: [], made: phases }, edge: folds ? DISK_DEFAULTS.remeshLength : edge }
 }

@@ -813,7 +813,7 @@ export function App() {
       // 0.21.0 doesn't say.
       const edge = project.prepared ?? (project.source?.brain ? foldLength(project.source.brain.foldSize) : project.mechanics.remeshLength * Math.sqrt(project.mechanics.budgetScale))
       // Nor which preset it uses, or which erase Brain folds put on a flat bottom.
-      const older = project.prepared === undefined && surface.openRims.length ? presetIn(project.mechanics, surface.layers, edge) : null
+      const older = project.prepared === undefined && surface.openRims.length ? presetIn(project, surface.layers, edge) : null
       if (older?.id === 'brain' && project.source && !project.disk.ownErase) {
         const erase = flatBottomErase(surface.rest, surface.indices)
         if (erase) surface.layErase(erase, true)

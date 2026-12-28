@@ -113,7 +113,7 @@ describe('applying one preset after another', () => {
 
   it('knows the preset in an older project, which does not say what was there before', () => {
     for (const { id } of PRESETS) {
-      const { mechanics, stopAt, phases } = use(fresh, id), last = presetIn(mechanics, built(id).layers, fresh.edge)
+      const { mechanics, stopAt, phases } = use(fresh, id), last = presetIn({ mechanics, stopAt, phases }, built(id).layers, fresh.edge)
       expect(last?.id).toBe(id)
       for (const { id: next } of PRESETS) {
         expect(settings(use({ ...fresh, mechanics, stopAt, phases, last }, next)), `${next} after ${id}`).toEqual(settings(use(fresh, next)))
@@ -122,14 +122,33 @@ describe('applying one preset after another', () => {
       expect(takeOffStop(stopAt, last)).toEqual(STOP_DEFAULTS)
       expect(takeOffPhases(phases, last)).toEqual([])
     }
-    // Not when a layer of it is gone, or a setting has changed since.
-    const { mechanics } = use(fresh, 'brain')
-    expect(presetIn(mechanics, built('coral').layers, fresh.edge)).toBeNull()
-    expect(presetIn({ ...mechanics, coreStiffness: 0 }, folds.layers, fresh.edge)).toBeNull()
-    expect(presetIn(DISK_DEFAULTS, [createLayer('rim'), ...brainLayers()], fresh.edge)).toBeNull()
+    // Settings changed since stay, and the rest of the preset still goes.
+    const collar = use(fresh, 'collar'), changed = { ...collar, mechanics: { ...collar.mechanics, bending: 0.2, damping: 0.3 } }
+    const petal = use({ ...changed, last: presetIn(changed, built('collar').layers, fresh.edge) }, 'petal')
+    expect(petal.mechanics).toEqual({ ...DISK_DEFAULTS, damping: 0.3, ...built('petal').mechanics })
+    expect(takeOff(petal.mechanics, petal.last)).toEqual({ ...DISK_DEFAULTS, bending: 0.2, damping: 0.3 })
+    expect(takeOffStop(petal.stopAt, petal.last)).toEqual(STOP_DEFAULTS)
+    // The two Collars have the same layers: gravity's tilt tells them apart.
+    expect(presetIn({ ...changed, mechanics: { ...changed.mechanics, gravityTilt: 180 } }, built('collar').layers, fresh.edge)?.id).toBe('collar-upright')
+    // Before 0.21.0, Bloom kept the stop of the preset before it, and the next one kept Bloom's phases.
+    const older = [[{ ...use(fresh, 'bloom'), stopAt: built('collar').stopAt }, 'bloom'], [{ ...use(fresh, 'petal'), phases: built('bloom').phases! }, 'petal']] as const
+    for (const [state, id] of older) {
+      const next = use({ ...state, last: presetIn(state, built(id).layers, fresh.edge) }, 'lettuce')
+      expect(settings(next), id).toEqual(settings(use(fresh, 'lettuce')))
+      expect([takeOffStop(next.stopAt, next.last), takeOffPhases(next.phases, next.last)], id).toEqual([STOP_DEFAULTS, []])
+    }
+    // A stop and phases of your own stay.
+    const own: State = { ...collar, stopAt: { kind: 'step', value: 250 }, phases: [{ mode: 'relax', steps: 30 }] }
+    const after = use({ ...own, last: presetIn(own, built('collar').layers, fresh.edge) }, 'petal')
+    expect([takeOffStop(after.stopAt, after.last), takeOffPhases(after.phases, after.last)]).toEqual([own.stopAt, own.phases])
+    // None when a layer of it is gone, or for a Whole surface layer added by hand.
+    const brain = use(fresh, 'brain')
+    expect(presetIn(brain, built('coral').layers.slice(1), fresh.edge)).toBeNull()
+    expect(presetIn({ ...brain, mechanics: { ...brain.mechanics, coreStiffness: 0 } }, folds.layers, fresh.edge)).toBeNull()
+    expect(presetIn(fresh, [createLayer('rim'), ...brainLayers()], fresh.edge)).toBeNull()
     // Brain folds had split the edges shorter; any other preset leaves the length the surface was prepared at.
-    expect(presetIn(mechanics, folds.layers, 0.07)?.edge).toBe(DISK_DEFAULTS.remeshLength)
-    expect(presetIn(use(fresh, 'petal').mechanics, built('petal').layers, 0.2)?.edge).toBe(0.2)
+    expect(presetIn(brain, folds.layers, 0.07)?.edge).toBe(DISK_DEFAULTS.remeshLength)
+    expect(presetIn(use(fresh, 'petal'), built('petal').layers, 0.2)?.edge).toBe(0.2)
   })
 
   it('leaves nothing of the first behind', () => {

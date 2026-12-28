@@ -187,7 +187,7 @@ The **Form** tab reports waves on each growing rim, size compared with the start
 
 The **Mesh** menu sets what is drawn on the surface: nothing (**Surface**), the **Triangles** that grow, **Voronoi** cells, or **Cell fans**, the cells with lines to their centers. A cell is the part of the surface nearer to one vertex than to any other. On the default disk that is measured on the flat disk it started as, so the pattern grows with the sheet. On an upload it's measured in a straight line on the shape as it is now, so a cell can take in a patch across a thin wall or a narrow gap. A print solid has no such lines, so choosing one of those views puts the solid aside until you choose Surface again.
 
-In the **Explore** tab, **Presets** set layers, settings and where growth stops for common forms: lettuce edge, petal, coral, collar, collar upright, bloom, and brain folds. The next preset takes off what the last one changed, and leaves what you set or painted yourself. **Explore variants** grows four versions from the current shape that differ in one setting, such as Bend stiffness or Core firmness, so you can continue the one you like.
+In the **Explore** tab, **Presets** set layers, settings and where growth stops for common forms: lettuce edge, petal, coral, collar, collar upright, bloom, and brain folds. The next preset takes off what the last one changed, and leaves what you set or painted yourself. Once the model has grown, the fine mesh and held bottom of Brain folds stay until Reset. **Explore variants** grows four versions from the current shape that differ in one setting, such as Bend stiffness or Core firmness, so you can continue the one you like.
 
 ## Keyboard shortcuts
 
