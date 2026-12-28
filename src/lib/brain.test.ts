@@ -242,6 +242,8 @@ describe('flatBottomErase', () => {
     for (let j = 0; j <= 20; j++) for (let i = 0; i <= 20; i++) sheet.push(i / 5 - 2, i === 10 && j === 10 ? 0.2 : 0, j / 5 - 2)
     for (let j = 0; j < 20; j++) for (let i = 0; i < 20; i++) { const a = j * 21 + i; faces.push(a, a + 21, a + 1, a + 1, a + 21, a + 22) }
     expect(flatBottomErase(sheet, faces)).toBeNull()
+    // Before 0.23.0 Brain folds laid it, and an older project's is still found.
+    expect(flatBottomErase(sheet, faces, true)!.filter(value => value > 0.99).length).toBe(sheet.length / 3 - 1)
   })
 
   it('stays exactly where it stands as a rim preset grows, and bends without the hold', () => {

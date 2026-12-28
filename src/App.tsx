@@ -632,7 +632,7 @@ export function App() {
       const held = startOpen(source, { remeshLength: length })
       const clipped = Math.abs(length - wanted) > 1e-9
       // Without the name and the triangles, which the card has: with both, the end was cut off beside the playback buttons.
-      setNotice(`Opened from Remesh Studio, split length ${split.toFixed(1)} mm${clipped ? `, outside Growth Studio's range here, so ${(length * source.scale).toFixed(1)} mm` : ''}.${held}`)
+      setNotice(`${clipped ? `Opened at split length ${(length * source.scale).toFixed(1)} mm: ${split.toFixed(1)} mm is out of range here` : `Opened from Remesh Studio, split length ${split.toFixed(1)} mm`}.${held}`)
     } else {
       const held = startOpen(source)
       if (sent) setNotice(`Opened ${label}.${held}`)
@@ -830,7 +830,7 @@ export function App() {
       // Nor which preset it uses, or which erase Brain folds put on a flat bottom.
       const older = project.prepared === undefined && surface.openRims.length ? presetIn(project, surface.layers, edge) : null
       if (older?.id === 'brain' && project.source && !project.disk.ownErase) {
-        const erase = flatBottomErase(surface.rest, surface.indices)
+        const erase = flatBottomErase(surface.rest, surface.indices, true)
         if (erase) surface.layErase(erase, true)
       }
       const restored = createDiskSession(surface, { source: project.source, mechanics: project.mechanics })
@@ -995,6 +995,8 @@ export function App() {
     if (folds) {
       next.made = foldMechanics(next.made, foldChoice, preparedEdge.current, shapeRadius)
       if (bottom) disk.layErase(bottom)
+      // One laid on a flat sheet before 0.23.0, in a saved project, goes: with it nearly nothing would grow.
+      else if (!closedShape && !grown) disk.liftErase()
     }
     // With the next preset that erase goes, and so does the finer mesh a Reset made for its folds. Your own strokes stay,
     // on the mesh they were painted on.
@@ -1005,8 +1007,10 @@ export function App() {
     }
     applied.current = next
     setMechanics(next.made)
+    let shown = disk
     if (again) {
-      adopt(sameFile(freshSurface(input, built.layers, next.made)))
+      shown = sameFile(freshSurface(input, built.layers, next.made))
+      adopt(shown)
       touch()
     } else {
       disk.setMechanics(next.made)
@@ -1016,7 +1020,8 @@ export function App() {
     setPhases(next.phases.made)
     setStopAt(built.stopAt)
     // Once the model has grown it is in the worker, so where the new layers grow isn't known here yet.
-    const held = bottom && heldBottom({ rest: disk.rest, positions: disk.positions, indices: disk.indices, field: grown ? null : disk.field }, BED_MM / mmPerUnit)
+    // A flat sheet's bottom is held only if you turned that on.
+    const held = (bottom || (input && next.made.holdBottom > 0)) && heldBottom({ rest: shown.rest, positions: shown.positions, indices: shown.indices, field: grown ? null : shown.field }, BED_MM / mmPerUnit)
     setNotice(`Applied ${preset.name}.${held ? ` ${HELD_NOW[held]}` : ''}`, built.phases ? 'phases' : 'play')
   }
   const useVariant = (snapshot: DiskSnapshot, variantMechanics: Mechanics, variantLayers: GrowthLayer[]) => {

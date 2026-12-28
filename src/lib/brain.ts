@@ -104,10 +104,10 @@ export function brainErase(rest: ArrayLike<number>) {
 // as usual. With Hold still on, the erased part then stays put: on a pen holder grown 300 steps, its bottom moved 0.00 mm
 // and stayed the lowest point, where erasing only up to 8% let folds sag 12.5 mm below it. It is ordinary painted
 // erase, so the brush can change it. Null when the shape doesn't stand on a flat bottom, or is a flat sheet, of which
-// nearly nothing would grow.
-export function flatBottomErase(rest: ArrayLike<number>, indices: ArrayLike<number>): Float32Array | null {
+// nearly nothing would grow. sheetToo: that of a flat sheet as well, as Brain folds laid it before 0.23.0.
+export function flatBottomErase(rest: ArrayLike<number>, indices: ArrayLike<number>, sheetToo = false): Float32Array | null {
   const bottom = flatBottom(rest, indices)
-  if (!bottom || isFlatSheet(rest, indices)) return null
+  if (!bottom || (!sheetToo && isFlatSheet(rest, indices))) return null
   const erase = new Float32Array(rest.length / 3)
   for (let v = 0; v < erase.length; v++) erase[v] = 1 - smooth(0.2, 0.3, (rest[v * 3 + 1] - bottom.low) / bottom.height)
   return erase
