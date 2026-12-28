@@ -4,7 +4,7 @@ import { createLayer, validLayers } from '../physics/growthLayers'
 import { brainLayers, foldMechanics } from './brain'
 import { BRUSH_DEFAULTS, STOP_DEFAULTS, type Phase, type StopAt } from './diskProject'
 import { formSize, rimWaves } from './formReadouts'
-import { applyPresetTo, FOLD_MESH, foldsIn, presetPhases, PRESETS, takeOff, takeOffStop, type Applied } from './presets'
+import { applyPresetTo, FOLD_MESH, presetIn, PRESETS, takeOff, takeOffPhases, takeOffStop, type Applied } from './presets'
 import { symmetricPoints } from './symmetry'
 
 // A ring of rim vertices whose height follows a wave with the given count.
@@ -67,14 +67,14 @@ describe('applying one preset after another', () => {
   const built = (id: string) => PRESETS.find(preset => preset.id === id)!.build(1), folds = built('brain')
   // The settings as the app keeps them, and a preset applied to them as it does: Brain folds also fits the mesh to its
   // folds, and holds a flat bottom still.
-  type State = { mechanics: typeof DISK_DEFAULTS; stopAt: StopAt; grown: boolean; edge: number; last: Applied | null }
-  const fresh: State = { mechanics: DISK_DEFAULTS, stopAt: STOP_DEFAULTS, grown: false, edge: DISK_DEFAULTS.remeshLength, last: null }
+  type State = { mechanics: typeof DISK_DEFAULTS; stopAt: StopAt; phases: Phase[]; grown: boolean; edge: number; last: Applied | null }
+  const fresh: State = { mechanics: DISK_DEFAULTS, stopAt: STOP_DEFAULTS, phases: [], grown: false, edge: DISK_DEFAULTS.remeshLength, last: null }
   const use = (now: State, id: string): State => {
     const last = applyPresetTo(now, id, built(id), now.last)
     if (id === 'brain') last.made = { ...foldMechanics(last.made, 'medium', now.edge), holdStill: 1 }
-    return { ...now, mechanics: last.made, stopAt: last.stop.made, last }
+    return { ...now, mechanics: last.made, stopAt: last.stop.made, phases: last.phases.made, last }
   }
-  const settings = ({ mechanics, stopAt }: State) => ({ mechanics, stopAt })
+  const settings = ({ mechanics, stopAt, phases }: State) => ({ mechanics, stopAt, phases })
 
   it('gives what the second gives on its own, after any other, however many times', () => {
     expect(settings(use(fresh, 'brain')).mechanics).toMatchObject({ detailScale: 3.5, holdStill: 1 })
@@ -85,6 +85,7 @@ describe('applying one preset after another', () => {
       // Taken off again, as for the next surface, nothing is left of either.
       expect(takeOff(after.mechanics, after.last)).toEqual(DISK_DEFAULTS)
       expect(takeOffStop(after.stopAt, after.last)).toEqual(STOP_DEFAULTS)
+      expect(takeOffPhases(after.phases, after.last)).toEqual([])
     }
   })
 
@@ -110,22 +111,32 @@ describe('applying one preset after another', () => {
     expect(use({ ...on, grown: false, edge: on.mechanics.remeshLength }, 'brain').last!.edge).toBe(fresh.edge)
   })
 
-  it('knows Brain folds on a sheet in a project, which does not say what was there before', () => {
-    const { mechanics, stopAt } = use(fresh, 'brain'), last = foldsIn(mechanics, folds.layers)
-    expect(settings(use({ ...fresh, mechanics, stopAt, last }, 'coral'))).toEqual(settings(use(fresh, 'coral')))
-    expect(takeOff(mechanics, last)).toEqual(DISK_DEFAULTS)
-    expect(takeOffStop(stopAt, last)).toEqual(STOP_DEFAULTS)
-    // Not when the layers are another preset's, or the settings aren't those of Brain folds.
-    expect(foldsIn(mechanics, built('coral').layers)).toBeNull()
-    expect(foldsIn({ ...mechanics, coreStiffness: 0 }, folds.layers)).toBeNull()
-    expect(foldsIn(DISK_DEFAULTS, [createLayer('rim'), ...brainLayers()])).toBeNull()
+  it('knows the preset in an older project, which does not say what was there before', () => {
+    for (const { id } of PRESETS) {
+      const { mechanics, stopAt, phases } = use(fresh, id), last = presetIn(mechanics, built(id).layers, fresh.edge)
+      expect(last?.id).toBe(id)
+      for (const { id: next } of PRESETS) {
+        expect(settings(use({ ...fresh, mechanics, stopAt, phases, last }, next)), `${next} after ${id}`).toEqual(settings(use(fresh, next)))
+      }
+      expect(takeOff(mechanics, last)).toEqual(DISK_DEFAULTS)
+      expect(takeOffStop(stopAt, last)).toEqual(STOP_DEFAULTS)
+      expect(takeOffPhases(phases, last)).toEqual([])
+    }
+    // Not when a layer of it is gone, or a setting has changed since.
+    const { mechanics } = use(fresh, 'brain')
+    expect(presetIn(mechanics, built('coral').layers, fresh.edge)).toBeNull()
+    expect(presetIn({ ...mechanics, coreStiffness: 0 }, folds.layers, fresh.edge)).toBeNull()
+    expect(presetIn(DISK_DEFAULTS, [createLayer('rim'), ...brainLayers()], fresh.edge)).toBeNull()
+    // Brain folds had split the edges shorter; any other preset leaves the length the surface was prepared at.
+    expect(presetIn(mechanics, folds.layers, 0.07)?.edge).toBe(DISK_DEFAULTS.remeshLength)
+    expect(presetIn(use(fresh, 'petal').mechanics, built('petal').layers, 0.2)?.edge).toBe(0.2)
   })
 
   it('leaves nothing of the first behind', () => {
     // Bloom's phases end it, so it has no stop. After Collar it used to keep Collar's, 120% strain, which it reached
     // before its ruffle had grown.
     expect(built('bloom').stopAt.kind).toBe('none')
-    expect(presetPhases(built('lettuce').phases, built('bloom').phases!)).toEqual([])
+    expect(use(use(fresh, 'bloom'), 'lettuce').phases).toEqual([])
     // Whatever one preset sets, the next sets too.
     const all = PRESETS.map(preset => preset.build(1)), sets = new Set(all.flatMap(({ mechanics }) => Object.keys(mechanics)))
     // All but the detail limit, which is taken off: lowering it under the points a grown mesh has would stop its folds.
@@ -136,7 +147,16 @@ describe('applying one preset after another', () => {
 
   it('keeps phases you made yourself', () => {
     const own: Phase[] = [{ mode: 'grow', steps: 80 }, { mode: 'relax', steps: 20 }]
-    expect(presetPhases(built('lettuce').phases, own)).toBe(own)
-    expect(presetPhases(built('bloom').phases, own)).toEqual(built('bloom').phases)
+    const before = { ...fresh, phases: own }
+    expect(use(before, 'lettuce').phases).toEqual(own)
+    // Bloom brings its own, and gives yours back when it goes, to the next preset or the next surface.
+    const bloom = use(before, 'bloom')
+    expect(bloom.phases).toEqual(built('bloom').phases)
+    expect(use(bloom, 'petal').phases).toEqual(own)
+    expect(use(use(bloom, 'bloom'), 'petal').phases).toEqual(own)
+    expect(takeOffPhases(bloom.phases, bloom.last)).toEqual(own)
+    // Changed after Bloom, they are yours.
+    const changed: Phase[] = [{ mode: 'grow', steps: 600 }, { mode: 'relax', steps: 40 }]
+    expect(use({ ...bloom, phases: changed }, 'petal').phases).toEqual(changed)
   })
 })

@@ -1,9 +1,10 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { createGrowingDisk } from '../physics/growingDisk'
+import { createGrowingDisk, DISK_DEFAULTS } from '../physics/growingDisk'
 import { readGrowthStl, type GrowthStlSource } from '../physics/growthStl'
 import { findBorders, loopPoints, traceLoop } from './borders'
 import { closedSolid } from './closedSolid'
 import { finalStatus, printEdges, type EdgeChoice } from './edgeChoices'
+import { PRESETS } from './presets'
 import { makePrint, type ClosedSettings, type PrintBuild, type PrintMesh, type PrintReply, type PrintRequest, type SheetSettings } from './printSolid'
 import { printSheet, sheetSolid } from './sheetSolid'
 import { sharpEdges, smoothPassesFor, ungrownEdges } from './smoothSheet'
@@ -12,26 +13,33 @@ import { facingSign, printScale, RIM_ROUNDNESS, WALL_SHIFT } from './thicken'
 
 // The print solid the worker makes (lib/printSolid.worker) is the one the page made itself in 0.18.0, bit for bit, and
 // so is the one the page makes when the worker can't start. onThePage is App's makeSolid and makeClosed as they were, but
-// for the default disk's scale, which could miss the longest side asked for until 0.21.0.
+// for the default disk's scale, which could miss the longest side asked for until 0.21.0: it's given that scale, and
+// tests of their own check it.
 
 type Disk = PrintMesh
+// Six times a solid's volume, from its corners: below zero when its faces point into it.
+const volumeOf = ({ positions: P, indices: I }: { positions: ArrayLike<number>; indices: ArrayLike<number> }) => {
+  let sum = 0
+  for (let i = 0; i < I.length; i += 3) {
+    const [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3]
+    for (let k = 0; k < 3; k++) sum += P[a + k] * (P[b + (k + 1) % 3] * P[c + (k + 2) % 3] - P[b + (k + 2) % 3] * P[c + (k + 1) % 3])
+  }
+  return sum
+}
 const keptCreases = (disk: Disk, angle: number) => ungrownEdges(sharpEdges(disk.referencePositions, disk.indices, angle), disk.localGrowth)
 const ROUND_TOLERANCE = 0.005, ROUND_MIN_WALL = 0.8
-function onThePage(request: PrintRequest) {
+function onThePage(request: PrintRequest, diskScale = NaN) {
   const disk = request.mesh, input = request.scale === null ? null : { scale: request.scale }
   if (request.kind === 'sheet') {
-    const { wall: wallMm, rim, side, size, smooth, bevel, sharpAngle, choices } = request.settings
+    const { wall: wallMm, rim, side, smooth, bevel, sharpAngle, choices } = request.settings
     const shift = side === 'both' ? 0 : WALL_SHIFT[side] * facingSign(disk.referencePositions, disk.indices, input ? 'outward' : 'up')
     const passes = smoothPassesFor(smooth, disk.indices.length / 3)
     const creases = passes && bevel < 1 ? keptCreases(disk, sharpAngle) : undefined
     const plan = input && choices.length ? printEdges(choices, disk.referencePositions, disk.indices, disk.localGrowth, input.scale) : null
     const sheet = printSheet(disk.positions, disk.indices, { passes, creases, bevel, keep: plan?.keep, rounds: plan?.rounds })
     const build = (scale: number) => sheetSolid(sheet, { wall: wallMm / scale, roundness: RIM_ROUNDNESS[rim], shift, tolerance: ROUND_TOLERANCE / scale, sharpAngle })
-    if (input) { const solid = build(input.scale); return { solid, mmPerUnit: input.scale, plan, skipped: solid.skipped } }
-    const long = size / printScale(sheet.positions, null, size)
-    let mmPerUnit = size / long, solid = build(mmPerUnit)
-    for (let pass = 0; pass < 2; pass++) { mmPerUnit += (size - mmPerUnit * (size / printScale(solid.positions, null, size))) / long; solid = build(mmPerUnit) }
-    return { solid, mmPerUnit, plan, skipped: solid.skipped }
+    const mmPerUnit = input ? input.scale : diskScale, solid = build(mmPerUnit)
+    return { solid, mmPerUnit, longest: mmPerUnit * (1 / printScale(solid.positions, null, 1)), insideOut: volumeOf(solid) < 0, plan, skipped: solid.skipped }
   }
   const { smooth, bevel, sharpAngle: angle, flatBase: flat, cut: cutMm, choices } = request.settings
   const passes = smoothPassesFor(smooth, disk.indices.length / 3)
@@ -168,9 +176,9 @@ const cases: [string, () => PrintRequest, Record<string, string> | null][] = [
 
 describe('print solid in a worker', () => {
   it.each(cases)('makes %s as the page did, bit for bit', (_, make, cards) => {
-    const request = make(), before = onThePage(request)
-    const { reply, moved } = inTheWorker(request)
+    const request = make(), { reply, moved } = inTheWorker(request)
     if (!reply.ok) throw new Error(reply.message)
+    const before = onThePage(request, 'mmPerUnit' in reply.print ? reply.print.mmPerUnit : NaN)
     expect(differences(before, reply.print)).toEqual([])
     // The page makes the same print itself when the worker can't start.
     expect(differences(before, makePrint(request))).toEqual([])
@@ -190,6 +198,41 @@ describe('print solid in a worker', () => {
       const along = [0, 1, 2].map(axis => { const x = solid.positions.filter((_, i) => i % 3 === axis); return Math.max(...x) - Math.min(...x) })
       expect(Math.max(...along) * mmPerUnit, `${size} mm, wall ${wall}, smoothing ${smooth}`).toBeCloseTo(size, 3)
     }
+  })
+
+  // A disk grown to a lettuce edge: its ruffles hold a thick wall apart, so the solid grows shorter much more slowly than
+  // its scale. Until 0.21.0 a small one missed its size by up to 7 mm.
+  const long = (positions: ArrayLike<number>) => {
+    const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]
+    for (let i = 0; i < positions.length; i++) { low[i % 3] = Math.min(low[i % 3], positions[i]); high[i % 3] = Math.max(high[i % 3], positions[i]) }
+    return Math.max(...high.map((x, axis) => x - low[axis]))
+  }
+  const lettuce = (): PrintMesh => {
+    const disk = createGrowingDisk(), { mechanics, layers } = PRESETS.find(preset => preset.id === 'lettuce')!.build(1)
+    disk.setMechanics({ ...DISK_DEFAULTS, ...mechanics }); disk.setLayers(layers)
+    for (let step = 0; step < 400; step++) disk.step(true)
+    return { positions: disk.positions, indices: disk.indices, referencePositions: disk.referencePositions, localGrowth: disk.localGrowth }
+  }
+  it('makes a ruffled disk as long as asked, or says how long it is where its wall is too thick for that', () => {
+    const mesh = lettuce(), short: string[] = [], turned = new Set<string>()
+    for (const side of ['both', 'outside', 'inside'] as const) for (const rim of ['square', 'round'] as const) for (const wall of [0.4, 1.2, 3, 5]) for (const size of [10, 12, 15, 20, 30, 100]) {
+      const name = `${size} mm, ${wall} mm wall, ${side}, ${rim}`
+      const { solid, mmPerUnit, longest, insideOut } = makePrint({ kind: 'sheet', mesh, scale: null, settings: { ...SHEET, side, rim, wall, size, smooth: 'off' } })
+      // Never turned inside out or shrunk away: the sheet stays at least as long as its wall is thick.
+      expect(mmPerUnit * long(mesh.positions), name).toBeGreaterThanOrEqual(Math.min(size, wall) * 0.9999)
+      expect(longest, name).toBeCloseTo(mmPerUnit * long(solid.positions), 6)
+      expect(insideOut, name).toBe(volumeOf(solid) < 0)
+      if (insideOut) turned.add(`${size}/${wall}/${side}`)
+      if (Math.abs(longest - size) < 0.001) continue
+      // Too long, and it's the shortest there is.
+      expect(longest, name).toBeGreaterThan(size)
+      expect(mmPerUnit * long(mesh.positions), name).toBeCloseTo(wall, 3)
+      short.push(`${size}/${wall}`)
+    }
+    expect([...new Set(short)].sort()).toEqual(['10/3', '10/5', '12/5', '15/5'])
+    // A 5 mm wall on folds a few mm wide turns inside out; one of 1.2 mm never does, nor any at 100 mm.
+    expect(turned).toContain('20/5/outside')
+    expect([...turned].filter(name => !/^\d\d\/[35]\//.test(name))).toEqual([])
   })
 
   it('says what went wrong when a print can\'t be made, instead of failing without a word', () => {

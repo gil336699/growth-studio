@@ -1,4 +1,5 @@
 import type { BrainInfo, GrowthStlSource } from '../physics/growthStl'
+import type { Applied } from './presets'
 import { validChoice, type EdgeChoice } from './edgeChoices'
 import { DISK_DEFAULTS, type DiskSnapshot } from '../physics/growingDisk'
 import { validLayers } from '../physics/growthLayers'
@@ -48,6 +49,10 @@ export type DiskProject = {
   printAngle?: number
   // Loops chosen with the Edges tool, to keep sharp or round on the print.
   edges?: EdgeChoice[]
+  // The preset in use and what it changed (lib/presets), so the next one can take it off again.
+  preset?: Applied | null
+  // The edge length its surface was prepared at, which differs from Remesh edge length once that has changed.
+  prepared?: number
   // Version 1 fields, converted on open.
   rimWidth?: number
   brushRadius?: number
@@ -110,6 +115,21 @@ const validThickness = (thickness: Thickness) => typeof thickness === 'object' &
   && (thickness.bevel === undefined || finite(thickness.bevel, 0, 1))
   && (thickness.sharpAngle === undefined || finite(thickness.sharpAngle, 1, 179))
 
+const validMechanics = (mechanics: typeof DISK_DEFAULTS) =>
+  Object.entries(ranges).every(([key, [min, max]]) => finite(mechanics[key as keyof typeof mechanics], min, max))
+// Settings a preset recorded, with those added since at their defaults; null if any part of them isn't sound. A project
+// opens without them, as those from before 0.21.0 do.
+function readPreset(preset: DiskProject['preset']): Applied | null {
+  try {
+    if (!preset) return null
+    const read = { ...preset, was: { ...DISK_DEFAULTS, ...preset.was }, made: { ...DISK_DEFAULTS, ...preset.made } }
+    const sound = typeof read.id === 'string' && validMechanics(read.was) && validMechanics(read.made)
+      && validStop(read.stop.was) && validStop(read.stop.made) && validPhases(read.phases.was) && validPhases(read.phases.made)
+      && finite(read.edge, ...ranges.remeshLength)
+    return sound ? read : null
+  } catch { return null }
+}
+
 type StoredProject = DiskProject & { schema: unknown; version: unknown }
 
 export function deserializeDiskProject(json: string) {
@@ -144,6 +164,8 @@ export function deserializeDiskProject(json: string) {
     printAngle: project.printAngle ?? PRINT_ANGLE_DEFAULT,
     // Projects from before 0.18.0 have no edge choices.
     edges: project.edges ?? [],
+    preset: readPreset(project.preset),
+    prepared: finite(project.prepared, ...ranges.remeshLength) ? project.prepared : undefined,
     // Growth Lab's version 1 had no thickness.
     // Projects from before 0.12.0 have no bevel. Those smoothed with 0.11 open at 100%, so they export as they did then;
     // the rest open with sharp edges kept sharp. Projects from 0.12.0 have a bevel but no angle: they used 40°.
@@ -178,7 +200,7 @@ function soundProject(project: StoredProject, mechanics: typeof DISK_DEFAULTS, l
       || (source.sourceCenter !== undefined && !floats(source.sourceCenter, 3))
       || (source.brain !== undefined && !validBrain(source.brain))))
     || (project.centerExport !== undefined && typeof project.centerExport !== 'boolean')
-    || !Object.entries(ranges).every(([key, [min, max]]) => finite(mechanics[key as keyof typeof mechanics], min, max))
+    || !validMechanics(mechanics)
     || typeof project.relaxing !== 'boolean'
     || !['smooth', 'triangles', 'cells', 'fans'].includes(project.view)
     || ![1, 2, 3, 4, 5].includes(project.speed) || ![1, 2, 3].includes(project.importSpeed)
@@ -191,6 +213,7 @@ function soundProject(project: StoredProject, mechanics: typeof DISK_DEFAULTS, l
       || !finite(project.rimWidth, 0.03, 0.8) || !finite(project.brushRadius, 0.03, 0.5)
       || typeof project.showField !== 'boolean') return false
   } else if (!validLayers(disk.layers) || !pairs(disk.paintAdd, vertices) || !pairs(disk.paintErase, vertices)
+    || (disk.ownErase !== undefined && !pairs(disk.ownErase, vertices))
     || !count(disk.clock)
     || (disk.ignoredOverlaps !== undefined && (!Array.isArray(disk.ignoredOverlaps) || !disk.ignoredOverlaps.every(v => count(v, vertices - 1))))
     || (project.brush !== undefined && !validBrush(project.brush))

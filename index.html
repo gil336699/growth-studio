@@ -14,8 +14,11 @@
     </style>
     <script>
       // A script that never arrives, or that an old browser can't read, would leave "Loading" up for good. A page kept by
-      // the browser also asks for files that are gone once a new version is live.
-      addEventListener('error', () => {
+      // the browser also asks for files that are gone once a new version is live. Only the app's own files count: a
+      // browser extension's errors, which can name this page itself, don't stop the app.
+      addEventListener('error', event => {
+        const file = event.target.src || event.target.href || event.filename || '', plain = url => url.split(/[?#]/)[0]
+        if (!file.startsWith(new URL('.', location.href).href) || plain(file) === plain(location.href)) return
         const say = () => { const text = document.querySelector('.starting'); if (text) text.textContent = 'Growth Studio didn’t load. Check your connection and reload the page. If that doesn’t help, update your browser.' }
         if (document.readyState === 'loading') addEventListener('DOMContentLoaded', say)
         else say()

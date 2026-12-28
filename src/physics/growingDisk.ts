@@ -60,6 +60,8 @@ export type DiskSnapshot = {
   layers?: GrowthLayer[]
   paintAdd?: [number, number][]
   paintErase?: [number, number][]
+  // The erase painted without the starting erase laid over it (layErase), while one is.
+  ownErase?: [number, number][]
   // Timeline step: every attempted step, grow or relax.
   clock?: number
   // Vertices where the starting surface already crossed itself and the designer chose to grow anyway.
@@ -89,7 +91,9 @@ export type DiskSnapshot = {
 // starting surface crossed itself (so it isn't tested again).
 export type DiskLive = {
   contactHeat: number[]
-  brushHistory: [number, number, number][][]
+  // Vertex, paint, erase, and the erase without the starting one, where that was laid already.
+  brushHistory: ([number, number, number] | [number, number, number, number])[][]
+  startErase?: [number, number][]
   stepStatus: StepStatus
   lastMotion: number
   lastContactCorrections: number
@@ -143,6 +147,9 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
     return values
   }
   let paint: PaintMaps = { add: sparse(snapshot?.paintAdd, field.length), erase: sparse(snapshot?.paintErase, field.length) }
+  // A starting erase laid over the painting, such as a flat bottom's (layErase): its values, and the erase painted
+  // without it, so that it can be lifted again.
+  let laid = snapshot?.ownErase ? { start: sparse(live?.startErase, field.length), own: sparse(snapshot.ownErase, field.length) } : null
   let contactHeat = live && live.contactHeat.length === field.length ? Float32Array.from(live.contactHeat) : new Float32Array(field.length)
   let ignoredOverlaps: Uint8Array | null = null
   if (snapshot?.ignoredOverlaps) {
@@ -249,9 +256,11 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
   const preparationBudget = Math.max(900, rest.length / 3 + (input ? 300 : 0))
   let growthBudget = snapshot?.growthBudget ?? preparationBudget
   // Each stroke records the paint and erase values it replaced, so undo still works after the mesh splits.
-  const brushHistory: Map<number, [number, number]>[] = (live?.brushHistory ?? [])
-    .map(entries => new Map(entries.map(([vertex, add, erase]) => [vertex, [add, erase]])))
-  let stroke: Map<number, [number, number]> | null = null
+  // own: the erase without the starting one, for strokes made while that was laid.
+  type Before = [add: number, erase: number, own?: number]
+  const brushHistory: Map<number, Before>[] = (live?.brushHistory ?? [])
+    .map(entries => new Map(entries.map(([vertex, ...before]): [number, Before] => [vertex, before])))
+  let stroke: Map<number, Before> | null = null
   function subdivide(preparing = false) {
     const vertexBudget = preparing ? preparationBudget : growthBudget
     if (positions.length / 3 >= vertexBudget) return
@@ -277,6 +286,7 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
     const splitEnds = new Map<number, [number, number]>()
     const nextPositions = Array.from(positions), nextPrevious = Array.from(previous)
     const nextGrowth = Array.from(localGrowth), nextAdd = Array.from(paint.add), nextErase = Array.from(paint.erase)
+    const nextStart = laid && Array.from(laid.start), nextOwn = laid && Array.from(laid.own)
     const nextHeat = Array.from(contactHeat)
     for (const { edge, size } of candidates) {
       if (nextPositions.length / 3 >= vertexBudget) break
@@ -289,6 +299,8 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
       nextGrowth.push((localGrowth[a] + localGrowth[b]) / 2)
       nextAdd.push((paint.add[a] + paint.add[b]) / 2)
       nextErase.push((paint.erase[a] + paint.erase[b]) / 2)
+      nextStart?.push((laid!.start[a] + laid!.start[b]) / 2)
+      nextOwn?.push((laid!.own[a] + laid!.own[b]) / 2)
       nextHeat.push(Math.max(contactHeat[a], contactHeat[b]))
       for (let axis = 0; axis < 3; axis++) {
         rest.push((rest[a * 3 + axis] + rest[b * 3 + axis]) / 2)
@@ -307,6 +319,7 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
     indices = Uint32Array.from(newFaces)
     localGrowth = Float32Array.from(nextGrowth)
     paint = { add: Float32Array.from(nextAdd), erase: Float32Array.from(nextErase) }
+    if (nextStart && nextOwn) laid = { start: Float32Array.from(nextStart), own: Float32Array.from(nextOwn) }
     contactHeat = Float32Array.from(nextHeat)
     positions = Float32Array.from(nextPositions)
     referencePositions = Float32Array.from(rest)
@@ -475,37 +488,38 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
       brushHistory.push(stroke)
       if (brushHistory.length > 30) brushHistory.shift()
     }
+    // Each stroke also goes into the erase without the starting one, as if that weren't there.
+    const erases = laid ? [paint.erase, laid.own] : [paint.erase]
     const smoothed = mode === 'smooth' ? footprint.map(({ vertex }) => {
       const around = [vertex, ...neighbors[vertex]]
-      return [around.reduce((sum, v) => sum + paint.add[v], 0) / around.length,
-        around.reduce((sum, v) => sum + paint.erase[v], 0) / around.length]
+      return [paint.add, ...erases].map(values => around.reduce((sum, v) => sum + values[v], 0) / around.length)
     }) : []
     footprint.forEach(({ vertex, amount }, i) => {
-      if (!stroke!.has(vertex)) stroke!.set(vertex, [paint.add[vertex], paint.erase[vertex]])
+      if (!stroke!.has(vertex)) stroke!.set(vertex, laid ? [paint.add[vertex], paint.erase[vertex], laid.own[vertex]] : [paint.add[vertex], paint.erase[vertex]])
       const a = Math.min(1, amount * strength)
       // Paint and erase cancel each other first, so erasing a fresh stroke with the same brush clears it.
       // Weights are stored in single precision, so snap tiny remainders to zero.
       const clean = (value: number) => value < 1e-6 ? 0 : value
       if (mode === 'paint') {
         paint.add[vertex] = Math.max(paint.add[vertex], a)
-        paint.erase[vertex] = clean(paint.erase[vertex] - a)
+        for (const erase of erases) erase[vertex] = clean(erase[vertex] - a)
       } else if (mode === 'erase') {
         paint.add[vertex] = clean(paint.add[vertex] - a)
-        paint.erase[vertex] = Math.max(paint.erase[vertex], a)
+        for (const erase of erases) erase[vertex] = Math.max(erase[vertex], a)
       } else {
         paint.add[vertex] += (smoothed[i][0] - paint.add[vertex]) * a
-        paint.erase[vertex] += (smoothed[i][1] - paint.erase[vertex]) * a
+        erases.forEach((erase, k) => { erase[vertex] += (smoothed[i][k + 1] - erase[vertex]) * a })
       }
     })
     refreshField()
   }
 
+  const pairs = (values: Float32Array) => {
+    const out: [number, number][] = []
+    values.forEach((value, vertex) => { if (value > 0) out.push([vertex, value]) })
+    return out
+  }
   function saveSnapshot(): DiskSnapshot {
-    const pairs = (values: Float32Array) => {
-      const out: [number, number][] = []
-      values.forEach((value, vertex) => { if (value > 0) out.push([vertex, value]) })
-      return out
-    }
     return {
       rest: [...rest],
       indices: Array.from(indices),
@@ -517,6 +531,7 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
       ...(ignoredOverlaps ? { ignoredOverlaps: [...ignoredOverlaps.keys()].filter(v => ignoredOverlaps![v]) } : {}),
       paintAdd: pairs(paint.add),
       paintErase: pairs(paint.erase),
+      ...(laid ? { ownErase: pairs(laid.own) } : {}),
       clock,
       strain: acceptedGrowth, acceptedSteps, rejectedSteps, splits, growthBudget, baseBudget, growthThrottle,
       preparationSplits, preparationFlips, preparationPatches,
@@ -552,7 +567,8 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
         snapshot: saveSnapshot(),
         live: {
           contactHeat: Array.from(contactHeat),
-          brushHistory: brushHistory.map(entries => [...entries].map(([vertex, [add, erase]]) => [vertex, add, erase])),
+          brushHistory: brushHistory.map(entries => [...entries].map(([vertex, [add, erase, own]]) => own === undefined ? [vertex, add, erase] : [vertex, add, erase, own])),
+          ...(laid ? { startErase: pairs(laid.start) } : {}),
           stepStatus, lastMotion, lastContactCorrections, startOverlap,
         },
       }
@@ -585,6 +601,8 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
     get contactHeat() { return contactHeat },
     get paint() { return paint },
     get hasPaint() { return paint.add.some(value => value > 0) || paint.erase.some(value => value > 0) },
+    // Anything painted by hand, beyond a starting erase.
+    get hasOwnPaint() { return paint.add.some(value => value > 0) || (laid?.own ?? paint.erase).some(value => value > 0) },
     // Growth can happen now, later in the timeline, or has happened already.
     get canGrow() { return fieldActive || acceptedGrowth > 0 || startsLater(layers, clock) },
     get hasField() { return fieldActive },
@@ -605,10 +623,12 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
     undoBrush() {
       const last = brushHistory.pop()
       if (!last) return
-      for (const [vertex, [add, erase]] of last) {
+      for (const [vertex, [add, erase, own]] of last) {
         if (vertex >= paint.add.length) continue
         paint.add[vertex] = add
-        paint.erase[vertex] = erase
+        // A stroke from before the starting erase was laid didn't know of it.
+        paint.erase[vertex] = laid && own === undefined ? Math.max(erase, laid.start[vertex]) : erase
+        if (laid) laid.own[vertex] = own ?? erase
       }
       stroke = null
       refreshField()
@@ -616,15 +636,28 @@ export function createGrowingDisk(input?: { positions: Float32Array; indices: Ui
     clearPaint() {
       paint.add.fill(0)
       paint.erase.fill(0)
+      laid = null
       brushHistory.length = 0
       stroke = null
       refreshField()
     },
     // Erase where values say, on top of what is painted: a starting erase, such as a flat bottom's. Not a brush stroke,
-    // so Undo leaves it.
-    addErase(values: ArrayLike<number>) {
-      const n = Math.min(values.length, paint.erase.length)
-      for (let v = 0; v < n; v++) paint.erase[v] = Math.max(paint.erase[v], values[v])
+    // so Undo leaves it. included: the paint holds it already, as in a project saved before 0.21.0.
+    layErase(values: ArrayLike<number>, included = false) {
+      const { erase } = paint, start = laid?.start ?? new Float32Array(erase.length)
+      laid ??= { start, own: erase.map((value, v) => included && value <= (values[v] ?? 0) ? 0 : value) }
+      for (let v = 0; v < Math.min(values.length, erase.length); v++) {
+        start[v] = Math.max(start[v], values[v])
+        if (!included) erase[v] = Math.max(erase[v], values[v])
+      }
+      refreshField()
+    },
+    // Take the starting erase away again: what is left is what was painted by hand, before it and since.
+    liftErase() {
+      if (!laid) return
+      paint.erase.set(laid.own)
+      for (const entries of brushHistory) for (const [vertex, [add, erase, own]] of entries) entries.set(vertex, [add, own ?? erase])
+      laid = null
       refreshField()
     },
     restPoint(vertex: number): Vec3 { return [rest[vertex * 3], rest[vertex * 3 + 1], rest[vertex * 3 + 2]] },

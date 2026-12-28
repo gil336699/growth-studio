@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest'
 import { createGrowingDisk, DISK_DEFAULTS } from '../physics/growingDisk'
 import { createLayer } from '../physics/growthLayers'
-import { deserializeDiskProject, serializeDiskProject, THICKNESS_DEFAULTS, type DiskProject } from './diskProject'
+import { deserializeDiskProject, serializeDiskProject, STOP_DEFAULTS, THICKNESS_DEFAULTS, type DiskProject } from './diskProject'
+import { applyPresetTo, PRESETS } from './presets'
 import { SHARP_ANGLE } from './smoothSheet'
 
 const settings = { relaxing: false, view: 'triangles' as const, speed: 3, batch: 100, importSpeed: 1, importBatch: 10 }
@@ -38,6 +39,39 @@ it('reopens a painted surface with its layers and resumes from the same solver s
   const badLayer = JSON.parse(json)
   badLayer.disk.layers[0].width = -1
   expect(() => deserializeDiskProject(JSON.stringify(badLayer))).toThrow('missing or damaged')
+})
+
+it('keeps the preset in use and what it changed, so it can still be taken off, and the erase under a starting one', () => {
+  // Collar on a sheet with a length and phases of its own, which the next preset gives back.
+  const own = { ...DISK_DEFAULTS, remeshLength: 0.2 }, phases = [{ mode: 'grow' as const, steps: 80 }]
+  const preset = applyPresetTo({ mechanics: own, stopAt: STOP_DEFAULTS, phases, grown: false, edge: 0.2 }, 'collar', PRESETS.find(({ id }) => id === 'collar')!.build(1), null)
+  const disk = createGrowingDisk(sheet(), 0.2)
+  disk.paintStroke(disk.brushFootprint(0, [0, 0, 0], 0.03), 'erase', 0.5)
+  const painted = [...disk.paint.erase]
+  disk.layErase(new Float32Array(painted.length).fill(1))
+  const project = { source: source(sheet()), disk: disk.snapshot(), mechanics: preset.made, revision: 0, ...settings, stopAt: preset.stop.made, phases, preset }
+  const read = deserializeDiskProject(serializeDiskProject(project))
+  expect(read.preset).toEqual(preset)
+  const reopened = createGrowingDisk(read.source!, 0.2, read.disk)
+  expect(reopened.paint.erase.every(value => value === 1)).toBe(true)
+  reopened.liftErase()
+  expect([...reopened.paint.erase]).toEqual(painted)
+
+  // One from before 0.21.0 has none. A damaged one is left out, and the design still opens.
+  const open = (preset: unknown) => deserializeDiskProject(JSON.stringify({ ...JSON.parse(serializeDiskProject(project)), preset })).preset
+  expect(open(undefined)).toBeNull()
+  for (const damaged of [7, {}, { ...preset, was: { ...own, gravity: 9 } }, { ...preset, made: { ...own, bending: '0.1' } }, { ...preset, edge: 0 }, { ...preset, stop: {} },
+    { ...preset, phases: { was: [{ mode: 'rest', steps: 1 }], made: [] } }, { ...preset, id: 4 }]) expect(open(damaged), JSON.stringify(damaged)?.slice(0, 80)).toBeNull()
+  // So is a length that can't be, for the one the surface was prepared at.
+  const prepared = (value: unknown) => deserializeDiskProject(JSON.stringify({ ...JSON.parse(serializeDiskProject(project)), prepared: value })).prepared
+  expect([0.145, 9, '0.1', undefined].map(prepared)).toEqual([0.145, undefined, undefined, undefined])
+  // Settings added since then open with their defaults.
+  const { holdStill: _holdStill, ...before } = own
+  void _holdStill
+  expect(open({ ...preset, was: before })?.was).toEqual(own)
+  const invalid = JSON.parse(serializeDiskProject(project))
+  invalid.disk.ownErase[0][1] = 4
+  expect(() => deserializeDiskProject(JSON.stringify(invalid))).toThrow('missing or damaged')
 })
 
 // An open tube with an upper and a lower rim.

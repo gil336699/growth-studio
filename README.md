@@ -55,7 +55,7 @@ On tablets the 3D view sits on top, with both panels below it. On phones everyth
 6. **Save and export.** **Save project** writes an editable `.growthstudio.json` file. **Export OBJ** or **Export STL** writes the current surface in the STL's original coordinates, unless **Center exported mesh** is checked.
 7. **Make it printable.** The surface is an open sheet. Turn on **Add thickness** under **File › Export mesh** to export a solid instead (see [Thickness for printing](#thickness-for-printing)). Choose **Print check** in the Color menu, or press P, to see what will need support (see [Print check](#print-check)).
 
-The app asks before Reset, Default disk, Built-in brain, Upload STL or OBJ, Open project, or a mesh sent from Remesh Studio would discard unsaved work, and the browser asks before you close or reload the page, or go back. Growth Lab disk projects also open.
+The app asks before Reset, Default disk, Built-in brain, Upload STL or OBJ, Open project, or a mesh sent from Remesh Studio would discard unsaved work, and the browser asks before you close or reload the page, or go back (not in Safari on an iPhone or iPad, which has no such question). Growth Lab disk projects also open.
 
 ### From Remesh Studio
 
@@ -121,7 +121,7 @@ Every layer can start and stop at timeline steps, and intensity keyframes ramp i
 | Wall thickness | The total wall, 0.2 to 5 mm. Most filament printers need at least 0.8 mm, and resin printers about 0.5 mm. |
 | Wall side | **Both** centers the wall on the surface. **Outside** puts all of it outside, so the grown surface becomes the inner face; **Inside** puts all of it inside, so the outer size doesn't change. On the default disk these are **Top** and **Bottom**. |
 | Rim edge | **Round** closes each rim with a half-round edge, like a leaf or petal. **Soft** is a flat edge with rounded corners, and **Square** cuts straight across the wall. |
-| Longest side | The default disk has no units, so its solid, wall and rims included, is scaled to this length in millimeters. An uploaded STL keeps its own millimeters. |
+| Longest side | The default disk has no units, so its solid, wall and rims included, is scaled to this length in millimeters. Where folds hold a thick wall apart, the shortest print can be longer than that, and the page then says how long it is. An uploaded STL keeps its own millimeters. |
 | Show in 3D view | Shows the solid while growth is paused. |
 
 With Smooth surface off, every fold of the grown surface is kept: the wall is offset along the surface, not rebuilt. With it on, the wall follows the smoothed surface. Where folds come closer together, or bend more tightly, than the wall is thick, the wall passes through itself. The app checks for this after each change and colors those places pink. It also checks that the solid is closed, and says so if the STL pinches to a point or has faces turned inconsistently. Most slicers merge them; for a clean solid, use a thinner wall, or grow with a larger **Repel distance** so folds stay further apart.
@@ -187,7 +187,7 @@ The **Form** tab reports waves on each growing rim, size compared with the start
 
 The **Mesh** menu sets what is drawn on the surface: nothing (**Surface**), the **Triangles** that grow, **Voronoi** cells, or **Cell fans**, the cells with lines to their centers. A cell is the part of the surface nearer to one vertex than to any other. On the default disk that is measured on the flat disk it started as, so the pattern grows with the sheet. On an upload it's measured in a straight line on the shape as it is now, so a cell can take in a patch across a thin wall or a narrow gap. A print solid has no such lines, so choosing one of those views puts the solid aside until you choose Surface again.
 
-In the **Explore** tab, **Presets** set layers, settings and where growth stops for common forms: lettuce edge, petal, coral, collar, collar upright, bloom, and brain folds. **Explore variants** grows four versions from the current shape that differ in one setting, such as Bend stiffness or Core firmness, so you can continue the one you like.
+In the **Explore** tab, **Presets** set layers, settings and where growth stops for common forms: lettuce edge, petal, coral, collar, collar upright, bloom, and brain folds. The next preset takes off what the last one changed, and leaves what you set or painted yourself. **Explore variants** grows four versions from the current shape that differ in one setting, such as Bend stiffness or Core firmness, so you can continue the one you like.
 
 ## Keyboard shortcuts
 

@@ -166,14 +166,72 @@ it('adds a starting erase on top of the paint, which brush Undo leaves', () => {
   expect(disk.hasField).toBe(true)
   const n = disk.field.length
   // Erase half the disk, then all of it at half strength: each vertex keeps the most erase it was given.
-  disk.addErase(Float32Array.from({ length: n }, (_, v) => v % 2))
+  disk.layErase(Float32Array.from({ length: n }, (_, v) => v % 2))
   expect([...disk.field].filter((_, v) => v % 2 === 1).every(weight => weight === 0)).toBe(true)
-  disk.addErase(new Float32Array(n).fill(0.5))
+  disk.layErase(new Float32Array(n).fill(0.5))
   expect(disk.paint.erase.every((value, v) => value === (v % 2 ? 1 : 0.5))).toBe(true)
   disk.undoBrush()
   expect(disk.paint.erase[1]).toBe(1)
-  disk.addErase(new Float32Array(n).fill(1))
+  disk.layErase(new Float32Array(n).fill(1))
   expect(disk.hasField).toBe(false)
+})
+
+it('takes a starting erase away again, leaving what was painted by hand before it and since', () => {
+  // Strokes by hand, each on its own faces and across the last one, on a disk with a starting erase laid after the first
+  // two and lifted at the end, and on one without it: what is left is the same, and so is each Undo.
+  const plain = createGrowingDisk(), n = plain.field.length
+  const start = Float32Array.from({ length: n }, (_, v) => v % 3 === 0 ? 1 : v % 3 === 1 ? 0.4 : 0)
+  const strokes = [['erase', 0, 0.5], ['paint', 40, 0.8], ['erase', 20, 1], ['paint', 4, 0.6], ['smooth', 22, 0.7], ['erase', 41, 0.3]] as const
+  type Disk = typeof plain
+  const middle = (disk: Disk, face: number): [number, number, number] => {
+    const at: [number, number, number] = [0, 0, 0]
+    for (let c = 0; c < 3; c++) for (let axis = 0; axis < 3; axis++) at[axis] += disk.positions[disk.indices[face * 3 + c] * 3 + axis] / 3
+    return at
+  }
+  const brush = (disk: Disk, [mode, face, strength]: typeof strokes[number]) => disk.brush([{ face, point: middle(disk, face) }], 0.35, 0.3, mode, strength, true)
+  const paint = (disk: Disk) => ({ add: [...disk.paint.add], erase: [...disk.paint.erase], field: [...disk.field] })
+  // Handed to another thread and back while the erase is laid, it still knows both.
+  for (const moved of [false, true]) {
+    let disk = createGrowingDisk()
+    for (const stroke of strokes.slice(0, 2)) { brush(plain, stroke); brush(disk, stroke) }
+    disk.layErase(start)
+    expect([...disk.paint.erase].every((value, v) => value >= start[v])).toBe(true)
+    for (const stroke of strokes.slice(2)) { brush(plain, stroke); brush(disk, stroke) }
+    if (moved) { const { snapshot, live } = structuredClone(disk.liveState()); disk = createGrowingDisk(undefined, undefined, snapshot, live) }
+    disk.liftErase()
+    expect(disk.hasOwnPaint).toBe(true)
+    expect(paint(disk)).toEqual(paint(plain))
+    while (plain.canUndoBrush) {
+      plain.undoBrush(); disk.undoBrush()
+      expect(paint(disk)).toEqual(paint(plain))
+    }
+    expect(disk.canUndoBrush).toBe(false)
+    expect(disk.hasOwnPaint).toBe(false)
+  }
+})
+
+it('undoes a stroke from before a starting erase without taking that away', () => {
+  let disk = createGrowingDisk()
+  const start = new Float32Array(disk.field.length).fill(1, 0, 60)
+  const middle = Array.from({ length: 3 }, (_, axis) => [0, 1, 2].reduce((sum, c) => sum + disk.positions[disk.indices[c] * 3 + axis] / 3, 0)) as [number, number, number]
+  disk.brush([{ face: 0, point: middle }], 0.6, 1, 'erase', 0.5, true)
+  disk.layErase(start)
+  expect(disk.hasOwnPaint).toBe(true)
+  // Also on another thread, as while it grows.
+  const { snapshot, live } = structuredClone(disk.liveState())
+  disk = createGrowingDisk(undefined, undefined, snapshot, live)
+  disk.undoBrush()
+  expect([...disk.paint.erase]).toEqual([...start])
+  expect(disk.hasOwnPaint).toBe(false)
+  disk.liftErase()
+  expect(disk.paint.erase.every(value => value === 0)).toBe(true)
+  // An older project's erase holds the starting one already: only what goes over it, or lies outside it, was painted.
+  const older = createGrowingDisk(), n = older.field.length
+  older.paint.erase.set(Array.from({ length: n }, (_, v) => v < 30 ? 0.5 : v < 60 ? 1 : v < 80 ? 0.75 : 0))
+  older.layErase(new Float32Array(n).fill(0.5, 0, 60), true)
+  expect(older.paint.erase[0]).toBe(0.5)
+  older.liftErase()
+  expect([...older.paint.erase]).toEqual(Array.from({ length: n }, (_, v) => v < 30 ? 0 : v < 60 ? 1 : v < 80 ? 0.75 : 0))
 })
 
 it('repels a vertex from a nearby face even when all three face vertices are far away', () => {

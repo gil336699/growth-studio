@@ -89,8 +89,10 @@ export const PRESETS: Preset[] = [
 ]
 
 // What the last preset changed, so the next one, or the next surface, starts as if it had never been there. What you
-// changed yourself since then stays. edge is the length the surface was prepared at before it.
-export type Applied = { id: string; was: Mechanics; made: Mechanics; stop: { was: StopAt; made: StopAt }; edge: number }
+// changed yourself since then stays. edge is the length the surface was prepared at before it. Saved in projects.
+export type Applied = {
+  id: string; was: Mechanics; made: Mechanics; stop: { was: StopAt; made: StopAt }; phases: { was: Phase[]; made: Phase[] }; edge: number
+}
 // What Brain folds fits to its folds: edges split at about half the length, room for many times the points, and a flat
 // bottom held still.
 export const FOLD_MESH = ['remeshLength', 'detailScale', 'budgetScale', 'holdStill'] as const
@@ -103,32 +105,31 @@ export function takeOff(now: Mechanics, preset: Applied | null, names: readonly 
 }
 export const takeOffStop = (now: StopAt, preset: Applied | null) =>
   preset && now.kind === preset.stop.made.kind && now.value === preset.stop.made.value ? preset.stop.was : now
+const samePhases = (a: Phase[], b: Phase[]) => a.length === b.length && a.every((phase, i) => phase.mode === b[i].mode && phase.steps === b[i].steps)
+export const takeOffPhases = (now: Phase[], preset: Applied | null) => preset && samePhases(now, preset.phases.made) ? preset.phases.was : now
 
 // What applying a preset makes of the settings: its own, over those of before the last preset. Once the surface has grown
-// they go over the ones in use, since the mesh Brain folds refined has more points than a sheet's limit.
-export function applyPresetTo(now: { mechanics: Mechanics; stopAt: StopAt; grown: boolean; edge: number }, id: string,
-  built: Pick<ReturnType<Preset['build']>, 'mechanics' | 'stopAt'>, last: Applied | null): Applied {
-  const was = takeOff(now.mechanics, last)
+// they go over the ones in use, since the mesh Brain folds refined has more points than a sheet's limit. A preset without
+// phases of its own keeps yours.
+export function applyPresetTo(now: { mechanics: Mechanics; stopAt: StopAt; phases: Phase[]; grown: boolean; edge: number }, id: string,
+  built: Pick<ReturnType<Preset['build']>, 'mechanics' | 'stopAt' | 'phases'>, last: Applied | null): Applied {
+  const was = takeOff(now.mechanics, last), phases = takeOffPhases(now.phases, last)
   return {
     id, was, made: { ...(now.grown ? now.mechanics : was), ...built.mechanics },
-    stop: { was: takeOffStop(now.stopAt, last), made: built.stopAt }, edge: last?.edge ?? now.edge,
+    stop: { was: takeOffStop(now.stopAt, last), made: built.stopAt }, phases: { was: phases, made: built.phases ?? phases }, edge: last?.edge ?? now.edge,
   }
 }
 
-// Brain folds on an open sheet, found in a project, which doesn't say what the settings were before it: they go back to a
-// sheet's own.
-export function foldsIn(now: Mechanics, layers: GrowthLayer[]): Applied | null {
-  const { mechanics, stopAt } = PRESETS.find(preset => preset.id === 'brain')!.build(1)
-  const names = Object.keys(mechanics) as (keyof Mechanics)[]
-  if (!layers.some(layer => layer.kind === 'surface') || names.some(name => now[name] !== mechanics[name])) return null
-  const was = { ...now }
-  for (const name of [...names, ...FOLD_MESH]) was[name] = DISK_DEFAULTS[name]
-  return { id: 'brain', was, made: now, stop: { was: STOP_DEFAULTS, made: stopAt }, edge: DISK_DEFAULTS.remeshLength }
-}
-
-const samePhases = (a: Phase[], b: Phase[]) => a.length === b.length && a.every((phase, i) => phase.mode === b[i].mode && phase.steps === b[i].steps)
-
-// The phases once a preset is applied: its own, or those already there, unless they came with another preset.
-export function presetPhases(phases: Phase[] | undefined, current: Phase[]): Phase[] {
-  return phases ?? (PRESETS.some(preset => samePhases(preset.build(1).phases ?? [], current)) ? [] : current)
+// The preset in use in a project saved before 0.21.0, which doesn't say: the one whose layers and settings are all still
+// there. What they were before it isn't known, so they go back to a sheet's own. edge: the length its surface was
+// prepared at.
+export function presetIn(now: Mechanics, layers: GrowthLayer[], edge: number): Applied | null {
+  for (const { id, build } of PRESETS) {
+    const { mechanics, stopAt, phases = [], ...built } = build(1), names = Object.keys(mechanics) as (keyof Mechanics)[]
+    if (!built.layers.every(({ kind }) => layers.some(layer => layer.kind === kind)) || names.some(name => now[name] !== mechanics[name])) continue
+    const was = { ...now }
+    for (const name of id === 'brain' ? [...names, ...FOLD_MESH] : names) was[name] = DISK_DEFAULTS[name]
+    return { id, was, made: now, stop: { was: STOP_DEFAULTS, made: stopAt }, phases: { was: [], made: phases }, edge: id === 'brain' ? DISK_DEFAULTS.remeshLength : edge }
+  }
+  return null
 }

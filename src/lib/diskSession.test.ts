@@ -98,6 +98,11 @@ it('forwards edits to the worker and includes them in later snapshots', async ()
   session.undoBrush()
   const undone = await session.requestSnap()
   expect(undone.snapshot.paintAdd).toEqual([])
+  // A starting erase goes on and comes off again there too.
+  session.layErase(new Float32Array(session.positions.length / 3).fill(1))
+  expect((await session.requestSnap()).snapshot.paintErase).toHaveLength(session.positions.length / 3)
+  session.liftErase()
+  expect((await session.requestSnap()).snapshot.paintErase).toEqual([])
   session.release()
 }, 30000)
 

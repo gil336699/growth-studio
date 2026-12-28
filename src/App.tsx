@@ -21,7 +21,7 @@ import {
 } from './lib/diskProject'
 import { formSize, rimWaves } from './lib/formReadouts'
 import { exportBinaryStl, exportObj } from './lib/meshExport'
-import { applyPresetTo, FOLD_MESH, foldsIn, presetPhases, PRESETS, takeOff, takeOffStop, type Applied } from './lib/presets'
+import { applyPresetTo, FOLD_MESH, presetIn, PRESETS, takeOff, takeOffPhases, takeOffStop, type Applied } from './lib/presets'
 import { RIM_FOLD_RANGE, RIM_FOLD_STEP, rimFoldAt, rimFoldRange, scaleRimFolds, type RimFolds } from './lib/rimFold'
 import { rangeFill } from './lib/rangeFill'
 import { keepFocus } from './lib/keepFocus'
@@ -41,7 +41,7 @@ import {
 import { findBorders } from './lib/borders'
 import { baseCutRange } from './lib/closedSolid'
 import { choiceEdges, finalStatus, pickLoop, ROUND_DEFAULT, ROUND_RANGE, sameLoop, smallestRound, type EdgeChoice, type EdgeStatus } from './lib/edgeChoices'
-import { ROUND_MIN_WALL, type PrintRequest } from './lib/printSolid'
+import { ROUND_MIN_WALL, SIZE_SHOWN, type PrintRequest } from './lib/printSolid'
 import { readUpload } from './lib/upload'
 import { usePrintCheck } from './lib/usePrintCheck'
 import { usePrintSolid } from './lib/usePrintSolid'
@@ -287,6 +287,8 @@ export function App() {
   const sheetPrint = print && 'mmPerUnit' in print ? print : null
   const closedResult = print && !('mmPerUnit' in print) ? print : null
   const solid = sheetPrint?.solid ?? null
+  // The default disk's print can be longer than asked, where its wall is too thick for the size.
+  const tooLong = !input && sheetPrint && sheetPrint.longest > thickness.size + SIZE_SHOWN ? sheetPrint.longest.toFixed(1) : null
   // How many mesh edges of the starting shape are sharp enough to keep, for the Bevel control: counted while growth is
   // paused (the mesh splits often while it grows), and unknown meanwhile. Deferred, so dragging Sharp edge angle stays
   // smooth on a dense mesh. How many smoothing passes really run.
@@ -417,7 +419,7 @@ export function App() {
     [shownSolid, disk.positions, disk.indices])
   const printTwoSided = !shownSolid && canThicken
   const printResult = usePrintCheck(overlay === 'print', printSurface, `${sessionId(disk)}:${disk.geometryRevision}`, printAngle,
-    printTwoSided, input ? input.scale : null, thickness.size, active)
+    printTwoSided, input ? input.scale : null, showSolid && sheetPrint ? sheetPrint.longest : thickness.size, active)
   const lowCount = printResult?.lowPoints.length ?? 0
   const printReadout = !printResult ? 'Counting…' : [
     `Needs support ${(100 * printResult.needs).toFixed(1)}%`,
@@ -490,7 +492,7 @@ export function App() {
       fresh.setLayers(keepLayers.filter(layer => layer.kind !== 'rim' || layer.rim === 'all' || layer.rim < count))
     }
     const erase = source ? startingErase(source, fresh) : null
-    if (erase) { fresh.paint.erase.set(erase); fresh.setLayers(fresh.layers) }
+    if (erase) fresh.layErase(erase)
     prepare?.(fresh)
     return createDiskSession(fresh, { source, mechanics: settings })
   }
@@ -539,7 +541,7 @@ export function App() {
     adopt(fresh)
     frame()
     if (fromClosed) { setThickness(THICKNESS_DEFAULTS); setStopAt(STOP_DEFAULTS); setPhases([]) }
-    else { setStopAt(takeOffStop(stopAt, applied.current)); setPhases(presetPhases(undefined, phases)) }
+    else { setStopAt(takeOffStop(stopAt, applied.current)); setPhases(takeOffPhases(phases, applied.current)) }
     applied.current = null
     setSolidAside(false)
     setCenterExport(false)
@@ -777,9 +779,9 @@ export function App() {
     // Called closed only where the check has found it so.
     const leaks = crossings?.leaks ?? 0, count = `${(indices.length / 3).toLocaleString()} triangles`
     setExportStatus(`${saveMessage(result, filename)} ${made
-      ? `Solid with a ${thickness.wall} mm wall${sideName ? ` on the ${sideName}` : ''}, ${count}${input ? '' : `, ${thickness.size} mm on its longest side`}.`
+      ? `Solid with a ${thickness.wall} mm wall${sideName ? ` on the ${sideName}` : ''}, ${count}${input ? '' : `, ${tooLong ?? thickness.size} mm on its longest side`}.`
       : `${crossings && !crossings.failed && !leaks ? 'Closed solid' : 'Solid'}, ${count}${thickness.flatBase ? `, the bottom ${baseCut.toFixed(1)} mm cut flat` : ''}.`}${
-      leaks ? ` It isn't closed along ${leaks.toLocaleString()} ${leaks === 1 ? 'edge' : 'edges'}, so a slicer may fill it wrongly.` : ''}`)
+      leaks ? ` It isn't closed along ${leaks.toLocaleString()} ${leaks === 1 ? 'edge' : 'edges'}, so a slicer may fill it wrongly.` : made?.insideOut ? ' Its wall is inside out, so a slicer may fill it wrongly.' : ''}`)
   }
   // Resolves true once the project is written or handed to the browser as a download.
   const saveProject = async () => {
@@ -787,7 +789,8 @@ export function App() {
     const { snapshot } = await disk.requestSnap()
     const json = serializeDiskProject({
       source, disk: snapshot, mechanics, revision: step, centerExport, relaxing, view,
-      speed, batch, importSpeed, importBatch, brush, overlay, ghost, phases, stopAt, thickness, printAngle, edges: edgeChoices,
+      speed, batch, importSpeed, importBatch, brush, overlay, ghost, phases, stopAt, thickness, printAngle, edges: edgeChoices, preset: applied.current,
+      prepared: preparedEdge.current,
     })
     const filename = `${snapshotName}.growthstudio.json`
     const saved = { step, edits }
@@ -805,19 +808,26 @@ export function App() {
     setProjectStatus('')
     try {
       const project = deserializeDiskProject(await file.text())
-      const restored = createDiskSession(createGrowingDisk(project.source ?? undefined, project.mechanics.remeshLength, project.disk),
-        { source: project.source, mechanics: project.mechanics })
+      const surface = createGrowingDisk(project.source ?? undefined, project.mechanics.remeshLength, project.disk)
+      // The edge length it was prepared at, which a finer fold size raised the vertex limit from. A project from before
+      // 0.21.0 doesn't say.
+      const edge = project.prepared ?? (project.source?.brain ? foldLength(project.source.brain.foldSize) : project.mechanics.remeshLength * Math.sqrt(project.mechanics.budgetScale))
+      // Nor which preset it uses, or which erase Brain folds put on a flat bottom.
+      const older = project.prepared === undefined && surface.openRims.length ? presetIn(project.mechanics, surface.layers, edge) : null
+      if (older?.id === 'brain' && project.source && !project.disk.ownErase) {
+        const erase = flatBottomErase(surface.rest, surface.indices)
+        if (erase) surface.layErase(erase, true)
+      }
+      const restored = createDiskSession(surface, { source: project.source, mechanics: project.mechanics })
       stopPlayback()
       setInput(project.source)
       adopt(restored)
       frame()
       setNearlyClosed(false)
-      // The fold size growth was using, which differs from the starting shape's if it changed while growing, and the
-      // edge length it was prepared at, which a finer fold size raised the vertex limit from.
+      // The fold size growth was using, which differs from the starting shape's if it changed while growing.
       const fold = foldSizeOf(project.mechanics.remeshLength, sourceRadius(project.source))
       if (fold) setFoldChoice(fold)
-      preparedEdge.current = project.source?.brain ? foldLength(project.source.brain.foldSize)
-        : project.mechanics.remeshLength * Math.sqrt(project.mechanics.budgetScale)
+      preparedEdge.current = edge
       setCenterExport(project.centerExport ?? false)
       setMechanics(project.mechanics)
       setRelaxing(project.relaxing)
@@ -832,7 +842,7 @@ export function App() {
       setGhost(project.ghost)
       setPhases(project.phases)
       setStopAt(project.stopAt)
-      applied.current = restored.openRims.length ? foldsIn(project.mechanics, restored.layers) : null
+      applied.current = project.preset ?? older
       setThickness(project.thickness)
       setSolidAside(false)
       setPrintAngle(project.printAngle ?? PRINT_ANGLE_DEFAULT)
@@ -957,31 +967,25 @@ export function App() {
     applyLayers(layers.map(layer => layer.kind === 'rim' ? { ...layer, width: next.made.widths[rim++] } : layer))
     change('bending', next.made.bending)
   }
-  // Painted on, beyond the erase that Brain folds puts on a flat bottom.
-  const brushed = () => {
-    const paint = disk.paint, start = flatBottomErase(disk.referencePositions, disk.indices)
-    return !paint || paint.add.some(value => value > 0) || paint.erase.some((value, v) => value > (start?.[v] ?? 0))
-  }
   const applyPreset = (id: string) => {
     const preset = PRESETS.find(p => p.id === id)
     if (!preset) return
     const built = preset.build(rims.length), last = applied.current
-    const next = applyPresetTo({ mechanics, stopAt, grown, edge: preparedEdge.current }, id, built, last)
+    const next = applyPresetTo({ mechanics, stopAt, phases, grown, edge: preparedEdge.current }, id, built, last)
     // Brain folds grows at the chosen fold size. A shape standing on a flat bottom keeps the bottom and the lowest fifth
     // of its wall from growing, held still, so it still stands flat on the bed; the built-in brain has its own erase.
     let held = false
     if (id === 'brain') {
       next.made = foldMechanics(next.made, foldChoice, preparedEdge.current, shapeRadius)
       const erase = input && !input.brain ? flatBottomErase(disk.referencePositions, disk.indices) : null
-      if (erase) { disk.addErase(erase); next.made.holdStill = 1; held = true }
+      if (erase) { disk.layErase(erase); next.made.holdStill = 1; held = true }
     }
-    // With the next preset that erase goes, and so does the finer mesh a Reset made for its folds. Paint of your own
-    // stays, on the mesh it was painted on.
+    // With the next preset that erase goes, and so does the finer mesh a Reset made for its folds. Your own strokes stay,
+    // on the mesh they were painted on.
     let again = false
     if (last?.id === 'brain' && id !== 'brain' && !closedShape && !grown) {
-      if (brushed()) next.made.holdStill = mechanics.holdStill
-      else if (preparedEdge.current === last.edge) disk.clearPaint()
-      else { again = true; next.edge = next.made.remeshLength }
+      disk.liftErase()
+      if (preparedEdge.current !== last.edge && !disk.hasOwnPaint) { again = true; next.edge = next.made.remeshLength }
     }
     applied.current = next
     setMechanics(next.made)
@@ -993,7 +997,7 @@ export function App() {
       applyLayers(built.layers)
     }
     setSelectedLayerId(built.layers[0]?.id ?? null)
-    setPhases(presetPhases(built.phases, phases))
+    setPhases(next.phases.made)
     setStopAt(built.stopAt)
     setNotice(`Applied ${preset.name}.${held ? ` ${HELD}` : ''}`, built.phases ? 'phases' : 'play')
   }
@@ -1477,6 +1481,7 @@ export function App() {
             </div>
             {!input && <label data-tip="The default disk has no units. Export scales the solid so its longest side is this long.">Longest side (mm)
               <NumberField min={10} max={1000} step="5" value={thickness.size} onValue={size => changeThickness({ size: size ?? 100 })} /></label>}
+            {tooLong && !printPending && <p className="hint" role="status">{`With a ${thickness.wall.toFixed(1)} mm wall, this solid is ${tooLong} mm long at its shortest. For ${thickness.size} mm, use a thinner wall.`}</p>}
             <label data-tip="Show the solid in the 3D view while growth is paused. Growth itself always uses the thin sheet."><span>Show in 3D view <input type="checkbox" checked={solidWanted}
               onChange={event => switchSolid(event.currentTarget.checked)} /></span></label>
             <p className="hint" role="status">{active ? 'The wall is checked when growth pauses.'
@@ -1485,6 +1490,7 @@ export function App() {
               : !crossings ? 'Checking the wall…'
                 : crossings.failed ? "The wall couldn't be checked. The solid still exports. To try again, save the project and reload the page."
                 : crossings.leaks ? `The solid isn't closed along ${crossings.leaks.toLocaleString()} ${crossings.leaks === 1 ? 'edge' : 'edges'}, where the surface pinches to a point or its faces are turned inconsistently. Repair the STL in your CAD tool before printing.`
+                : sheetPrint?.insideOut ? 'The wall turns inside out, since it is thicker than the folds are wide. A slicer may fill it wrongly. Use a thinner wall' + (input ? '.' : ' or a larger size.')
                 : crossings.pairs ? (disk.initialOverlap || disk.ignoringOverlaps
                   ? `The surface already crosses itself, so the wall does too, in ${crossingCount}${shownSolid ? ', shown in pink' : ''}. Combine the bodies in your CAD tool before printing.`
                   : `The wall crosses itself in ${crossingCount}${shownSolid ? ', shown in pink' : ''}, where folds come closer together, or bend more tightly, than the wall is thick. Most slicers merge these. For a clean solid, use a thinner wall.`)

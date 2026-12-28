@@ -203,8 +203,8 @@ export function createDiskSession(disk: GrowingDisk, options: {
     get stepStatus() { return core ? core.stepStatus : mirror!.stats.stepStatus },
     get canGrow() { return core ? core.canGrow : mirror!.stats.canGrow },
     get canUndoBrush() { return core ? core.canUndoBrush : mirror!.stats.canUndoBrush },
-    // What is painted, until the model has moved to the worker, which keeps it from then on.
-    get paint() { return core ? core.paint : null },
+    // Whether anything is painted by hand. The worker keeps the paint once the model has moved there: taken as painted.
+    get hasOwnPaint() { return core ? core.hasOwnPaint : true },
     get openRims() { return core ? core.openRims : mirror!.openRims },
     get layers(): GrowthLayer[] { return core ? core.layers : structuredClone(mirror!.layers) },
     get initialOverlap() { return core ? core.initialOverlap : mirror!.initialOverlap },
@@ -235,7 +235,8 @@ export function createDiskSession(disk: GrowingDisk, options: {
     },
     undoBrush() { if (core) core.undoBrush(); else send({ kind: 'undo' }) },
     clearPaint() { if (core) core.clearPaint(); else send({ kind: 'clearPaint' }) },
-    addErase(values: Float32Array) { if (core) core.addErase(values); else send({ kind: 'erase', values }) },
+    layErase(values: Float32Array) { if (core) core.layErase(values); else send({ kind: 'layErase', values }) },
+    liftErase() { if (core) core.liftErase(); else send({ kind: 'liftErase' }) },
     // Grow anyway. Only offered before the first playback, while the crossings still block it.
     ignoreStartingOverlaps() { core?.ignoreStartingOverlaps() },
     // The starting-shape point under a click on the grown surface, for placing point and line layers.
