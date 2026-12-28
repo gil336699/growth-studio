@@ -1,6 +1,6 @@
 # Growth Studio Changelog
 
-## 0.21.0 2026-12-27
+## 0.21.0 2026-12-28
 
 Fixes from three reviews of 0.20.1, by a user, a developer and a UI/UX tester, from a check of what the app's texts claim, from a review of the fixes themselves, and from six checks of what happens between features: one after another, two together, and in the browser, on an iPhone and in the slicer.
 
