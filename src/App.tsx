@@ -45,7 +45,8 @@ import { ROUND_MIN_WALL, SIZE_SHOWN, type PrintRequest } from './lib/printSolid'
 import { readUpload } from './lib/upload'
 import { usePrintCheck } from './lib/usePrintCheck'
 import { usePrintSolid } from './lib/usePrintSolid'
-import { PRINT_ANGLE_DEFAULT } from './lib/printCheck'
+import { BED_MM, PRINT_ANGLE_DEFAULT } from './lib/printCheck'
+import { heldBottom } from './physics/flatBottom'
 
 type Mechanics = typeof DISK_DEFAULTS
 // A surface that already crosses itself can cross in millions of places once thickened, so counting stops here.
@@ -454,6 +455,8 @@ export function App() {
     disk.setMechanics(settings)
     return settings
   })
+  // A hold switched by hand: what the status said about it no longer holds.
+  const changeHold = (key: 'holdStill' | 'holdBottom', on: boolean) => { change(key, on ? 1 : 0); setNotice('') }
   // The same file from another moment, such as an earlier snapshot. Grow anyway was an answer about the file, so it holds.
   const sameFile = (next: DiskSession) => { if (disk.ignoringOverlaps && next.initialOverlap) next.ignoreStartingOverlaps(); return next }
   // Swap in a new solver state and the controls that describe it.
@@ -562,6 +565,7 @@ export function App() {
     setSavedPoint({ step: 0, edits })
   }
   const HELD = 'Its flat bottom is held still.'
+  const HELD_NOW = { still: HELD, grows: 'Its flat bottom is held still, except where it grows.', bent: 'Its bottom has already bent: Reset first to keep it flat.' }
   // A closed shape, the built-in brain or an upload, grows over its whole surface with the Brain folds recipe: over a soft
   // core, until step 420, with its print solid shown. A flat bottom doesn't grow and is held still. Layers, growth
   // settings and print settings are replaced; other settings stay. Returns the end of the notice about it.
@@ -1005,7 +1009,9 @@ export function App() {
     setSelectedLayerId(built.layers[0]?.id ?? null)
     setPhases(next.phases.made)
     setStopAt(built.stopAt)
-    setNotice(`Applied ${preset.name}.${bottom ? ` ${HELD}` : ''}`, built.phases ? 'phases' : 'play')
+    // Once the model has grown it is in the worker, so where the new layers grow isn't known here yet.
+    const held = bottom && heldBottom({ rest: disk.rest, positions: disk.positions, indices: disk.indices, field: grown ? null : disk.field }, BED_MM / mmPerUnit)
+    setNotice(`Applied ${preset.name}.${held ? ` ${HELD_NOW[held]}` : ''}`, built.phases ? 'phases' : 'play')
   }
   const useVariant = (snapshot: DiskSnapshot, variantMechanics: Mechanics, variantLayers: GrowthLayer[]) => {
     stopPlayback()
@@ -1257,13 +1263,16 @@ export function App() {
             title="Rotates a tilted pull around the vertical axis." onChange={value => change('gravityHeading', value)} />
           <label data-tip={!disk.standsFlat ? 'Only for a model that stands on a flat bottom.'
             : restHeld ? `${mechanics.gravity > 0 ? 'Gravity' : 'Hold parts that don\'t grow'} already holds the bottom.`
-              : 'Keep the flat bottom where it is, except where it grows, so it lies flat on the print bed. The walls still move with the folds.'}>
+              : 'Keep the flat bottom where it is now, except where it grows, so it stays flat on the print bed. The walls still move with the folds.'}>
             <span>Hold the flat bottom <input type="checkbox" checked={restHeld ? disk.standsFlat : bottomHeld} disabled={restHeld || !disk.standsFlat}
-              onChange={event => change('holdBottom', event.currentTarget.checked ? 1 : 0)} /></span></label>
+              onChange={event => changeHold('holdBottom', event.currentTarget.checked)} /></span></label>
           <label data-tip={mechanics.gravity > 0 ? 'Gravity already holds the parts that don\'t grow in place.'
             : 'Hold everything that doesn\'t grow where it is, walls too. Folds usually come out tighter.'}>
             <span>Hold parts that don't grow <input type="checkbox" checked={restHeld} disabled={mechanics.gravity > 0}
-              onChange={event => change('holdStill', event.currentTarget.checked ? 1 : 0)} /></span></label>
+              onChange={event => changeHold('holdStill', event.currentTarget.checked)} /></span></label>
+          {/* On a touch screen the tips can't be read, so a switch that is off limits says why here. */}
+          {(restHeld || !disk.standsFlat) && <p className="hint">{mechanics.gravity > 0 ? 'Gravity already holds everything that doesn\'t grow.'
+            : !disk.standsFlat ? 'Hold the flat bottom is only for a model that stands on one.' : 'Holding everything that doesn\'t grow holds the bottom too.'}</p>}
         </details></section>
 
         <section><details><summary data-tip="How growing folds push apart when they touch, so the surface never passes through itself.">Contact in growth field</summary>

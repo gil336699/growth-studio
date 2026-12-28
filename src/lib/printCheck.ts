@@ -10,7 +10,7 @@ export const PRINT_MARGIN = 10
 
 // A face facing straight down this close to the lowest point sits on the bed: Bambu Studio's first layer is 0.2 mm.
 // Higher up, even 0.3 mm, it prints over a gap of air, as on the crests of the default disk's starting ripple.
-const BED_MM = 0.2
+export const BED_MM = 0.2
 // Low points closer to the bed than this print on the first layers. The rest count when they are the lowest of
 // everything within three rings of neighbours and sit this far below the third ring, so the small ripples of a smoothed
 // surface don't count.

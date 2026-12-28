@@ -207,6 +207,7 @@ input[type='checkbox']::before, .switch::before {
 }
 input[type='checkbox']:checked, [aria-pressed='true'] > .switch { background: var(--green); }
 input[type='checkbox']:checked::before { transform: translateX(15px); }
+input[type='checkbox']:disabled { cursor: default; opacity: .45; }
 .switch { display: block; width: 34px; height: 21px; }
 .switch::before { width: 17px; height: 17px; }
 [aria-pressed='true'] > .switch::before { transform: translateX(13px); }
