@@ -66,20 +66,22 @@ it('grows the upright Collar like the Collar, with gravity pulling straight up i
 describe('applying one preset after another', () => {
   const built = (id: string) => PRESETS.find(preset => preset.id === id)!.build(1), folds = built('brain')
   // The settings as the app keeps them, and a preset applied to them as it does: Brain folds also fits the mesh to its
-  // folds, and holds a flat bottom still.
-  type State = { mechanics: typeof DISK_DEFAULTS; stopAt: StopAt; phases: Phase[]; grown: boolean; edge: number; last: Applied | null }
+  // folds.
+  type State = { mechanics: typeof DISK_DEFAULTS; stopAt: StopAt; phases: Phase[]; grown: boolean; edge: number; flatBottom?: boolean; last: Applied | null }
   const fresh: State = { mechanics: DISK_DEFAULTS, stopAt: STOP_DEFAULTS, phases: [], grown: false, edge: DISK_DEFAULTS.remeshLength, last: null }
   const use = (now: State, id: string): State => {
     const last = applyPresetTo(now, id, built(id), now.last)
-    if (id === 'brain') last.made = { ...foldMechanics(last.made, 'medium', now.edge), holdStill: 1 }
+    if (id === 'brain') last.made = foldMechanics(last.made, 'medium', now.edge)
     return { ...now, mechanics: last.made, stopAt: last.stop.made, phases: last.phases.made, last }
   }
   const settings = ({ mechanics, stopAt, phases }: State) => ({ mechanics, stopAt, phases })
 
-  it('gives what the second gives on its own, after any other, however many times', () => {
-    expect(settings(use(fresh, 'brain')).mechanics).toMatchObject({ detailScale: 3.5, holdStill: 1 })
+  it.each([['a flat bottom', true], ['no flat bottom', false]])('gives what the second gives on its own, after any other, however many times, on a shape with %s', (_, flatBottom) => {
+    const start = { ...fresh, flatBottom }
+    expect(settings(use(start, 'brain')).mechanics.detailScale).toBe(3.5)
     for (const { id: first } of PRESETS) for (const { id: second } of PRESETS) {
-      const alone = settings(use(fresh, second)), after = use(use(fresh, first), second)
+      expect(use(start, second).mechanics.holdStill, second).toBe(flatBottom ? 1 : 0)
+      const alone = settings(use(start, second)), after = use(use(start, first), second)
       expect(settings(after), `${second} after ${first}`).toEqual(alone)
       expect(settings(use(use(after, first), second)), `${first} and ${second}, twice`).toEqual(alone)
       // Taken off again, as for the next surface, nothing is left of either.
@@ -107,6 +109,13 @@ describe('applying one preset after another', () => {
     const on = { ...use(fresh, 'brain'), grown: true }, next = use(on, 'lettuce'), mesh = Object.fromEntries(FOLD_MESH.map(name => [name, on.mechanics[name]]))
     expect(next.mechanics).toEqual({ ...DISK_DEFAULTS, ...mesh, ...built('lettuce').mechanics })
     expect(takeOff(next.mechanics, next.last, FOLD_MESH)).toEqual({ ...DISK_DEFAULTS, ...built('lettuce').mechanics })
+    // A flat bottom stays held through that Reset, since the preset in use holds it too. One held by hand before stays
+    // held once the preset is taken off, and a hold switched off after it stays off.
+    const pot = use({ ...use({ ...fresh, flatBottom: true }, 'brain'), grown: true }, 'lettuce'), held = { ...DISK_DEFAULTS, holdStill: 1 }
+    expect(takeOff(pot.mechanics, pot.last, FOLD_MESH)).toEqual({ ...held, ...built('lettuce').mechanics })
+    const mine = use({ ...fresh, mechanics: held, flatBottom: true }, 'lettuce'), off = { ...pot.mechanics, holdStill: 0 }
+    expect(takeOff(mine.mechanics, mine.last).holdStill).toBe(1)
+    expect(takeOff(off, pot.last, FOLD_MESH).holdStill).toBe(0)
     // Reset meshes the surface for the folds. It still knows the length it had before them, however often they are chosen.
     expect(use({ ...on, grown: false, edge: on.mechanics.remeshLength }, 'brain').last!.edge).toBe(fresh.edge)
   })
@@ -148,6 +157,10 @@ describe('applying one preset after another', () => {
     expect(presetIn(fresh, [createLayer('rim'), ...brainLayers()], fresh.edge)).toBeNull()
     // Brain folds had split the edges shorter; any other preset leaves the length the surface was prepared at.
     expect(presetIn(brain, folds.layers, 0.07)?.edge).toBe(DISK_DEFAULTS.remeshLength)
+    // Brain folds held a flat bottom in older versions too, so that goes with it.
+    const pot = use({ ...fresh, flatBottom: true }, 'brain')
+    expect(pot.mechanics.holdStill).toBe(1)
+    expect(takeOff(pot.mechanics, presetIn(pot, folds.layers, fresh.edge))).toEqual(DISK_DEFAULTS)
     expect(presetIn(use(fresh, 'petal'), built('petal').layers, 0.2)?.edge).toBe(0.2)
   })
 

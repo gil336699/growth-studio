@@ -393,10 +393,11 @@ it('leaves a corner beside a sliver face to the exact test, as 0.19.2 did', asyn
   }
 }, 30000)
 
-it('tests the pairs a wider Repel distance lets through, as 0.19.2 did, though nothing moved', async () => {
+it('finds the gap where the exact test calls a corner beyond a sliver face inside, once a wider Repel distance lets the pair through', async () => {
   // A corner 0.00057 beyond the end of a sliver face, in its plane, where Triangle.containsPoint still calls it inside:
   // the exact test answers "crossing", but the faces' boxes are apart by more than the default margin, so 0.19.2 passed
-  // the pair over. A wider Repel distance widens the margin, and 0.19.2 then tested the pair, though neither face moved.
+  // the pair over. A wider Repel distance widens the margin, and 0.19.2 then tested the pair and answered "crossing". They
+  // are apart, so they don't cross at any Repel distance.
   const { createDiskSelfContact0192 } = await import('./reference/diskSelfContact0192')
   const { positions, faces } = withFarFaces([0.05296936631202698, 0.010840194299817085, 0, 0.10296936333179474, 0.020840194076299667, 0.05, 0.10296936333179474, 0.0008401942905038595, 0.05, 0, 0, 0, 0.05239808186888695, 0.010723280720412731, 0, 0.03516668826341629, 0.007196872029453516, 0])
   const wide = { distance: 1, strength: 0.85, field: new Float32Array(positions.length / 3) }
@@ -409,7 +410,26 @@ it('tests the pairs a wider Repel distance lets through, as 0.19.2 did, though n
   contact.repel(mine.slice(), wide)
   expect(Array.from(mine)).toEqual(Array.from(positions))
   expect(reference()).toBe(true)
-  expect(contact()).toBe(true)
+  expect(contact()).toBe(false)
+  expect(contact.crossings().pairs).toBe(0)
+}, 30000)
+
+it('knows faces on one flat side are apart when their edges lie along one line, where the exact test says they cross', async () => {
+  // Two faces of a 24-sided cup's wall, 0.13 apart: a corner of the first and an edge of the second lie on one level line.
+  const { createDiskSelfContact0192 } = await import('./reference/diskSelfContact0192')
+  const lower = [-0.9659258127212524, 1.5, -0.258819043636322, -0.9659258127212524, 1.600000023841858, -0.258819043636322, -0.9829629063606262, 1.5, -0.129409521818161]
+  const wall = [...lower, -1, 1.600000023841858, 1.2246468525851679e-16, -0.9829629063606262, 1.600000023841858, -0.129409521818161, -0.9830119013786316, 1.699553370475769, -0.12941275537014008]
+  const { positions, faces } = withFarFaces(wall)
+  const contact = createDiskSelfContact(positions.slice(), faces)
+  expect(createDiskSelfContact0192(positions.slice(), faces)()).toBe(true)
+  expect(contact()).toBe(false)
+  expect(contact.crossings().pairs).toBe(0)
+  // A face pushed through the first one does cross it, and so does one moved over it within the wall.
+  for (const other of [[-0.87, 1.55, -0.2, -1.07, 1.55, -0.2, -0.97, 1.65, -0.2], lower.map((x, i) => i % 3 === 1 ? x + 0.03 : x)]) {
+    const through = withFarFaces([...lower, ...other]), crossed = createDiskSelfContact(through.positions.slice(), through.faces)
+    expect(crossed()).toBe(true)
+    expect(crossed.crossings().pairs).toBe(1)
+  }
 }, 30000)
 
 it('meets two leaves only when their boxes overlap, as 0.19.2 did, also once other faces make them overlap', async () => {

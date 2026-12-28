@@ -7,6 +7,12 @@ export const CONTACT_DEFAULTS = { distance: 0.012, strength: 0.85 }
 // Separate response for the growth field. Contacts blend toward it by the largest field weight involved.
 export type ContactSettings = { distance: number; strength: number; field: ArrayLike<number> }
 
+type Point = [number, number, number]
+const at3 = (P: ArrayLike<number>, v: number): Point => [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
+const minus = (p: Point, q: Point): Point => [p[0] - q[0], p[1] - q[1], p[2] - q[2]]
+const cross = (p: Point, q: Point): Point => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]
+const dot = (p: Point, q: Point) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
+
 // The searches below find exactly what three-mesh-bvh's shapecast and bvhcast found on the same tree: the same faces
 // and edges, met in the same order, measured with the same arithmetic. They walk the tree's node buffer directly, with
 // plain numbers instead of a Box3 and a callback for every node, so a step gives bit-identical shapes, only sooner.
@@ -463,8 +469,29 @@ export function createDiskSelfContact(positions: Float32Array, indices: Uint32Ar
     }
     return (above | below) === 1 ? 1 : clear * 2
   }
+  // Whether there is a gap between two faces that the exact test says cross. It can be wrong for faces nearly in one
+  // plane whose edges lie along one line: on the flat sides of a cup, it called faces 0.13 apart crossing. Faces that
+  // move get past that a step later, but where they are held in place, by gravity or Hold parts that don't grow, every
+  // later step was taken back too, and growth stopped for good.
+  //
+  // Two faces are apart exactly when some direction separates them: one of their normals, or a direction across an edge
+  // of each. (Faces exactly in one plane also need the directions within it, but there the exact test tries those
+  // itself.) Any direction with a gap is proof, however roughly it was found, so this never overrules a true crossing.
+  // Faces closer than a millionth of the model's size, near the rounding of its float32 points, count as touching, as
+  // before.
+  const gapBetween = (i: number, j: number) => {
+    const A = [0, 1, 2].map(k => at3(positions, collisionIndices[i + k])), B = [0, 1, 2].map(k => at3(positions, collisionIndices[j + k]))
+    const edges = (T: Point[]) => T.map((p, k) => minus(T[(k + 1) % 3], p)), edgesA = edges(A), edgesB = edges(B)
+    const normalA = cross(edgesA[0], edgesA[1]), normalB = cross(edgesB[0], edgesB[1])
+    const size = Math.max(...A.flat().map(Math.abs), ...B.flat().map(Math.abs))
+    const separates = (axis: Point) => {
+      const a = A.map(p => dot(axis, p)), b = B.map(p => dot(axis, p)), gap = 1e-6 * size * Math.hypot(...axis)
+      return Math.min(...a) > Math.max(...b) + gap || Math.min(...b) > Math.max(...a) + gap
+    }
+    return separates(normalA) || separates(normalB) || edgesA.some(e => edgesB.some(f => separates(cross(e, f))))
+  }
   // Faces i < j that are near and share no corner: the exact test, lower face first as before, unless it surely answers
-  // no, so the triangles needn't be built.
+  // no, so the triangles needn't be built. Its yes is checked for a gap.
   //
   // When every corner of face i lies on one side of j's plane (side 1): if the two normals are nearly parallel, the
   // exact test separates the faces along j's normal with these very numbers; otherwise no side of face i reaches j's
@@ -480,7 +507,7 @@ export function createDiskSelfContact(positions: Float32Array, indices: Uint32Ar
     if (s === 1 || (s === 2 && side(j, i) === 1)) return false
     loadFace(second, j)
     loadFace(first, i)
-    return first.intersectsTriangle(second)
+    return first.intersectsTriangle(second) && !gapBetween(i, j)
   }
 
   // 0.19.2's check, word for word: three-mesh-bvh's bvhcast crosses the tree with itself and tests, after the same
@@ -663,7 +690,7 @@ export function createDiskSelfContact(positions: Float32Array, indices: Uint32Ar
     tree.bvhcast(tree, identity, {
       intersectsTriangles(a, b, first, second) {
         const i = first * 3, j = second * 3
-        if (first >= second || sharesVertex(i, j) || !a.intersectsTriangle(b)) return false
+        if (first >= second || sharesVertex(i, j) || !a.intersectsTriangle(b) || gapBetween(i, j)) return false
         pairs++
         for (let k = 0; k < 3; k++) { vertices.add(collisionIndices[i + k]); vertices.add(collisionIndices[j + k]) }
         return false

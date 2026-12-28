@@ -561,6 +561,8 @@ export function App() {
     setSavedPoint({ step: 0, edits })
   }
   const HELD = 'Its flat bottom is held still.'
+  // With a rim preset. On a low dish the growing band can reach onto the bottom, so this doesn't promise it stays flat.
+  const HELD_REST = 'The parts that don\'t grow are held still.'
   // A closed shape, the built-in brain or an upload, grows over its whole surface with the Brain folds recipe: over a soft
   // core, until step 420, with its print solid shown. A flat bottom doesn't grow and is held still. Layers, growth
   // settings and print settings are replaced; other settings stay. Returns the end of the notice about it.
@@ -974,20 +976,21 @@ export function App() {
   const applyPreset = (id: string) => {
     const preset = PRESETS.find(p => p.id === id)
     if (!preset) return
-    const built = preset.build(rims.length), last = applied.current
-    const next = applyPresetTo({ mechanics, stopAt, phases, grown, edge: preparedEdge.current }, id, built, last)
-    // Brain folds grows at the chosen fold size. A shape standing on a flat bottom keeps the bottom and the lowest fifth
-    // of its wall from growing, held still, so it still stands flat on the bed; the built-in brain has its own erase.
-    let held = false
-    if (id === 'brain') {
+    const built = preset.build(rims.length), last = applied.current, folds = id === 'brain'
+    // A shape standing on a flat bottom keeps standing flat on the bed: every preset holds what doesn't grow still. The
+    // built-in brain has its own erase, and a rim preset on a shape without rims grows nothing.
+    const bottom = input && !input.brain && (folds || rims.length) ? flatBottomErase(disk.referencePositions, disk.indices) : null
+    const next = applyPresetTo({ mechanics, stopAt, phases, grown, edge: preparedEdge.current, flatBottom: Boolean(bottom) }, id, built, last)
+    // Brain folds grows at the chosen fold size, over the whole surface, so it also keeps the bottom and the lowest fifth
+    // of the wall from growing.
+    if (folds) {
       next.made = foldMechanics(next.made, foldChoice, preparedEdge.current, shapeRadius)
-      const erase = input && !input.brain ? flatBottomErase(disk.referencePositions, disk.indices) : null
-      if (erase) { disk.layErase(erase); next.made.holdStill = 1; held = true }
+      if (bottom) disk.layErase(bottom)
     }
     // With the next preset that erase goes, and so does the finer mesh a Reset made for its folds. Your own strokes stay,
     // on the mesh they were painted on.
     let again = false
-    if (last?.id === 'brain' && id !== 'brain' && !closedShape && !grown) {
+    if (last?.id === 'brain' && !folds && !closedShape && !grown) {
       disk.liftErase()
       if (preparedEdge.current !== last.edge && !disk.hasOwnPaint) { again = true; next.edge = next.made.remeshLength }
     }
@@ -1003,7 +1006,7 @@ export function App() {
     setSelectedLayerId(built.layers[0]?.id ?? null)
     setPhases(next.phases.made)
     setStopAt(built.stopAt)
-    setNotice(`Applied ${preset.name}.${held ? ` ${HELD}` : ''}`, built.phases ? 'phases' : 'play')
+    setNotice(`Applied ${preset.name}.${bottom ? ` ${folds ? HELD : HELD_REST}` : ''}`, built.phases ? 'phases' : 'play')
   }
   const useVariant = (snapshot: DiskSnapshot, variantMechanics: Mechanics, variantLayers: GrowthLayer[]) => {
     stopPlayback()
@@ -1246,7 +1249,7 @@ export function App() {
             onChange={value => change('coreGrowth', value)} />
         </details></section>
 
-        <section><details><summary data-tip="Pull the growing area in one direction, so folds droop or lean. The rest of the model stays put.">Gravity{mechanics.gravity > 0 ? ` · ${percent(mechanics.gravity)}` : ''}</summary>
+        <section><details><summary data-tip="Pull the growing area in one direction, so folds droop or lean. The rest of the model stays put.">Gravity{mechanics.gravity > 0 ? ` · ${percent(mechanics.gravity)}` : mechanics.holdStill > 0 ? ' · rest held still' : ''}</summary>
           <Slider label="Strength" value={mechanics.gravity} display={percent(mechanics.gravity)} min={0} max={1} step={0.01}
             title="How hard the pull is. It acts on the growth field only." onChange={value => change('gravity', value)} />
           <Slider label="Tilt from down" value={mechanics.gravityTilt} display={`${mechanics.gravityTilt}°`} min={0} max={180} step={1}
