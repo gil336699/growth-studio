@@ -89,6 +89,18 @@ it('opens a cup with flat, upright sides without calling it crossed, and holds o
   expect(cup.standsFlat).toBe(true)
   // The default disk is flat all over, so it has no bottom of its own to hold.
   expect(createGrowingDisk().standsFlat).toBe(false)
+  // Grown as it opens, from its rim: held, the bottom doesn't move at all; free, it sinks and bends.
+  const lowest = Math.min(...cup.rest.filter((_, p) => p % 3 === 1))
+  const grownAsOpened = (holdBottom: number) => {
+    const source = readGrowthStl(bytes, 'cup.stl'), free = createGrowingDisk(source)
+    free.setMechanics({ ...DISK_DEFAULTS, holdBottom })
+    for (let step = 0; step < 150; step++) free.step(true)
+    let most = 0
+    for (let v = 0; v < free.field.length; v++) if (free.rest[v * 3 + 1] < lowest + 1e-6) most = Math.max(most, Math.abs(free.positions[v * 3 + 1] - free.rest[v * 3 + 1]))
+    return most * source.scale // mm
+  }
+  expect(grownAsOpened(1)).toBe(0)
+  expect(grownAsOpened(0)).toBeGreaterThan(0.02)
   // Growth painted on the bottom still grows there: only the rest of it is held.
   cup.setLayers([createLayer('paint')])
   cup.setMechanics({ ...DISK_DEFAULTS, growthRate: 0.008, holdBottom: 1 })

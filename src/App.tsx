@@ -536,14 +536,18 @@ export function App() {
   }
   // A model that's opened comes into view, wherever the camera was left with the one before.
   const frame = () => setCameraKey(k => k + 1)
+  const HELD = 'Its flat bottom is held still.'
+  const HELD_NOW = { still: HELD, grows: 'Its flat bottom is held still, except where it grows.', bent: 'Its bottom has already bent: Reset first to keep it flat.' }
   // An open surface, the default disk or an upload, grows from its rims. Coming from a closed shape, the settings go back
   // to the sheet's defaults, since the Brain folds recipe's core and stiff sheet don't suit a sheet. Otherwise they stay,
-  // to reuse on a new file, except what a preset set: its layers go, so its gravity and its stop go with them.
+  // to reuse on a new file, except what a preset set: its layers go, so its gravity and its stop go with them. The hold
+  // goes by the shape: a flat bottom starts held still, since growth bends it otherwise. Returns the end of the notice
+  // about it.
   const startOpen = (source: GrowthStlSource | null, override: Partial<Mechanics> = {}) => {
     stopPlayback()
     const fromClosed = closedShape
     const settings = { ...(fromClosed ? DISK_DEFAULTS : takeOff(mechanics, applied.current)), ...override }
-    const fresh = freshSurface(source, null, settings)
+    const fresh = freshSurface(source, null, settings, surface => { settings.holdBottom = surface.standsFlat ? 1 : 0 })
     setInput(source)
     setMechanics(settings)
     adopt(fresh)
@@ -563,9 +567,9 @@ export function App() {
     setProjectError('')
     setProjectStatus('')
     setSavedPoint({ step: 0, edits })
+    const held = heldBottom(fresh, BED_MM / (source?.scale ?? 1))
+    return held ? ` ${HELD_NOW[held]}` : ''
   }
-  const HELD = 'Its flat bottom is held still.'
-  const HELD_NOW = { still: HELD, grows: 'Its flat bottom is held still, except where it grows.', bent: 'Its bottom has already bent: Reset first to keep it flat.' }
   // A closed shape, the built-in brain or an upload, grows over its whole surface with the Brain folds recipe: over a soft
   // core, until step 420, with its print solid shown. A flat bottom doesn't grow and is held still. Layers, growth
   // settings and print settings are replaced; other settings stay. Returns the end of the notice about it.
@@ -617,20 +621,20 @@ export function App() {
     const named = sent ? { ...read, name: sent.name } : read
     const source: GrowthStlSource = split ? { ...named, prepared: { from: 'remesh-studio', splitLength: split } } : named
     const label = sent ? `${sent.name} from Remesh Studio` : name
-    const count = `${(source.indices.length / 3).toLocaleString()} triangles`
     if (closed) {
       // Short, so its end isn't cut off beside the playback buttons; the card has the name and the triangles.
       const more = startClosed(source, foldChoice)
       setNotice(`Opened ${sent ? `${label}: a closed shape` : 'a closed shape'}, set up for Brain folds.${more}`, 'play')
     } else if (split) {
       const wanted = split / source.scale, length = Math.min(0.25, Math.max(0.05, wanted))
-      startOpen(source, { remeshLength: length })
+      const held = startOpen(source, { remeshLength: length })
       const clipped = Math.abs(length - wanted) > 1e-9
-      // Short enough for the two lines of the status.
-      setNotice(`Opened ${label}: ${count}, split length ${split.toFixed(1)} mm${clipped ? `, outside Growth Studio's range here, so ${(length * source.scale).toFixed(1)} mm` : ''}.`)
+      // Without the name and the triangles, which the card has: with both, the end was cut off beside the playback buttons.
+      setNotice(`Opened from Remesh Studio, split length ${split.toFixed(1)} mm${clipped ? `, outside Growth Studio's range here, so ${(length * source.scale).toFixed(1)} mm` : ''}.${held}`)
     } else {
-      startOpen(source)
-      if (sent) setNotice(`Opened ${label}: ${count}.`)
+      const held = startOpen(source)
+      if (sent) setNotice(`Opened ${label}.${held}`)
+      else if (held) setNotice(`Opened your model.${held}`, 'play')
     }
     setNearlyClosed(gaps)
   }

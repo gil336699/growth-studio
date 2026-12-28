@@ -384,13 +384,23 @@ button.term:active:not(:disabled) { transform: none; }
 .print-legend .bed::before { background: #5b8def; }
 .print-legend .low::before { background: #1d1d1f; box-shadow: 0 0 0 1.5px #fff; }
 /* min-width: 0 keeps a long status from widening the dock past the screen. */
-.timeline { min-width: 0; padding: 10px 12px; border-radius: var(--r-panel); pointer-events: auto; }
+.timeline { container: timeline / inline-size; min-width: 0; padding: 10px 12px; border-radius: var(--r-panel); pointer-events: auto; }
 .timeline-head { display: flex; align-items: center; gap: 8px; }
 .transport { display: flex; gap: 6px; }
 .transport button { min-height: 32px; padding: 0 14px; }
-/* Up to two lines, which fit beside the 32 px playback buttons, so a longer message isn't cut off. */
+/* Two lines fit beside the 32 px playback buttons. A longer message takes a third, and the dock grows with it. */
 .timeline-status { flex: 1; min-width: 0; padding: 0 4px; overflow: hidden; color: var(--label-2); font-size: 12px; line-height: 15px;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; text-wrap: balance; }
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; text-wrap: balance; }
+/* In a dock too narrow for all of them, the status gets a line of its own under the buttons. Beside them it had 8 to 160 px
+   in a window 900 to 1050 px wide, and with phases, whose Run phases button stands there too, up to 1350 px. */
+@container timeline (max-width: 600px) {
+  .timeline-head { flex-wrap: wrap; }
+  .timeline-status { order: 5; flex-basis: 100%; padding-top: 4px; }
+}
+@container timeline (max-width: 760px) {
+  .timeline-head:has(> .primary) { flex-wrap: wrap; }
+  .timeline-head:has(> .primary) > .timeline-status { order: 5; flex-basis: 100%; padding-top: 4px; }
+}
 .playback-status[data-warning='true'] { color: var(--orange-text); font-weight: 600; }
 .phases-toggle { flex: none; min-height: var(--target); padding: 0 12px; font-weight: 500; }
 /* It points where the phases open: up from a dock at the bottom of the 3D view, down from one below it. */
@@ -494,10 +504,10 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   .phases-toggle[aria-expanded='true'] .chevron { margin-top: 3px; transform: rotate(45deg); }
   .print-bar > .print-readout { flex: 1 1 100%; }
   .placing-bar { justify-content: space-between; flex-wrap: nowrap; border-radius: 22px; }
-  /* The status and the scrubber each get a full line. */
-  .timeline-head, .timeline-controls { flex-wrap: wrap; }
+  /* The scrubber gets a full line. */
+  .timeline-controls { flex-wrap: wrap; }
   /* Room for two lines, so a longer status doesn't push the scrubber down under the finger. */
-  .timeline-status { order: 5; flex-basis: 100%; min-height: 34px; padding: 4px 4px 0; -webkit-box-pack: center; }
+  .timeline-status { min-height: 34px; -webkit-box-pack: center; }
   .timeline-scrub { flex: 1 1 100%; }
   .timeline-readout { flex: 1; text-align: left; }
 }

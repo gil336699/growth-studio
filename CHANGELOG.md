@@ -1,5 +1,13 @@
 # Growth Studio Changelog
 
+## 0.23.0 2026-12-28
+
+- **An upload's flat bottom stays flat without a preset too.** An open model that stands on a flat bottom, such as a vase or a cup, now opens with **Hold the flat bottom** on (Simulation › Gravity), and the status says so. Before, only the presets did that. On a vase base 60 mm across, grown for 600 steps as it opens, the bottom sank and bent by 0.24 to 0.75 mm; now it doesn't move. Its walls still move with the folds, and its width changes by about 1.5%.
+  - Turn it off to grow as before; Reset leaves it as you set it. The next model you open starts with it on again. Projects you saved open with it as they were saved.
+  - A pot with a hole in its bottom opens with all its rims growing, the hole's too, which isn't held. Choose **Upper rim** in the Rim layer, and the whole bottom stays flat.
+- **Longer messages beside the playback buttons show in full.** In a window 900 to 1,350 px wide, the buttons could leave them too little room: with Bloom, whose **Run phases** button stands there too, almost none. They now get a line of their own there, and up to three lines. The message for a mesh from Remesh Studio is shorter: its name and triangles are on the card on the left.
+- **A sheet that is flat but for a small bump or lip grows like a flat sheet.** It counted as standing on a flat bottom, so a preset held its middle still, and Brain folds kept nearly all of it from growing. Now neither does.
+
 ## 0.22.0 2026-12-28
 
 - **Presets keep a flat bottom flat.** On a model that stands on a flat bottom, every preset now holds that bottom still. Before, the whole sheet settled as its rim grew, and the bottom bent. On a vase base 60 mm across, grown with Lettuce edge, only 12.2 of the bottom's 29.4 cm² touched the bed, with Add thickness on; now all of it does. With Coral, which bent it by up to 2.3 mm, almost none of it did.

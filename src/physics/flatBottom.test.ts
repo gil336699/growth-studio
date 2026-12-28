@@ -32,6 +32,15 @@ describe('flatBottom', () => {
     expect(flatBottom([0, 0, 0, 1, 0, 0, 0, 0, 1], [0, 2, 1])).toBeNull()
     expect(flatBottom([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1, 2])).toBeNull()
   })
+
+  it('takes a sheet that is flat but for a small bump or lip for a flat sheet, and a plate with a low rim for a plate', () => {
+    const stands = (profile: [number, number][]) => { const { rest, indices } = lathe(profile); return flatBottom(rest, indices) !== null }
+    expect(stands([[0, 4], [8, 4], [12, 0], [50, 0]]), 'bump').toBe(false)
+    expect(stands([[0, 0], [48, 0], [50, 1]]), 'lip').toBe(false)
+    expect(stands([[0, 0], [45, 0], [55, 5]]), 'plate').toBe(true)
+    // An upright wall counts too, though it covers nothing seen from below.
+    expect(stands([[0, 0], [45, 0], [45, 15]]), 'tray').toBe(true)
+  })
 })
 
 it('says what holding the bottom does now', () => {
