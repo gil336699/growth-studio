@@ -503,7 +503,11 @@ export function App() {
     // fresh brain of that size starts. Any other shape goes back to itself, prepared at the split length in use.
     let source = input
     // The mesh Brain folds fitted to its folds goes too, if another preset has taken its place since.
-    const from = applied.current && applied.current.id !== 'brain' ? takeOff(mechanics, applied.current, FOLD_MESH) : mechanics
+    let from = mechanics
+    if (applied.current && applied.current.id !== 'brain') {
+      from = takeOff(mechanics, applied.current, FOLD_MESH)
+      applied.current = { ...applied.current, made: takeOff(applied.current.made, applied.current, FOLD_MESH) }
+    }
     const size = input?.brain ? foldSizeOf(from.remeshLength) : null
     if (input?.brain && size && size !== input.brain.foldSize) {
       setLoading(true)
