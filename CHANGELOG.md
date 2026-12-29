@@ -1,6 +1,6 @@
 # Growth Studio Changelog
 
-## 0.23.0 2026-12-28
+## 0.23.0 2026-12-29
 
 - **An upload's flat bottom stays flat without a preset too.** An open model that stands on a flat bottom, such as a vase or a cup, now opens with **Hold the flat bottom** on (Simulation › Gravity), and the status says so. Before, only the presets did that. On a vase base 60 mm across, grown for 600 steps as it opens, the bottom sank and bent by 0.24 to 0.75 mm; now it doesn't move. Its walls still move with the folds, and its width changes by about 1.5%.
   - Turn it off to grow as before; Reset leaves it as you set it. The next model you open starts with it on again. Projects you saved open with it as they were saved.
