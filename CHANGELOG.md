@@ -1,5 +1,17 @@
 # Growth Studio Changelog
 
+## 0.24.0 2026-12-31
+
+**An experiment to try: Turn it as it grows** (Explore › Experiment). Gravity stays in the room while you turn the model, the way it does for a plant pot in your hands. Drag the model, or press the arrow keys, and what grows hangs toward the floor however you hold it: turn a bowl over halfway, and its rim curls back the other way. **Done**, Esc or Back keeps the form, and one **Undo** puts the model back as it was. You can paint while it grows and turns. Nothing changes if you don't use it, and your own gravity setting comes back after.
+
+**Fixes**
+
+- **The timeline keeps what you paint.** Paint, a layer or a preset you changed while growth stood at a snapshot was lost when you went back to that snapshot later. So a preset applied before Play, or paint, was gone at step 0, and paint added after **Step** was gone after one look back. Now each snapshot has what you did there.
+- **Every project the page can save opens again.** One with a phase of more than 100,000 steps, more than 32 phases or layers, a line of more than 256 points, or a stop after step 1,000,000 was saved, but then refused as "missing or damaged". Files saved that way open now.
+- **Variants belong to their model.** They stayed on the Explore tab after another model was opened, and **Use** then put the old shape under the new model's name. Now they go with their model. If the model has grown on since the variants were made, **Use** asks before it discards that growth, and the timeline no longer mixes the two.
+- **A changed setting counts as unsaved.** After a save, a new growth rate, gravity or stop still read "All changes saved", and closing the tab lost it without a question.
+- On touch screens, **Got it** in the quick start no longer touches the text above it.
+
 ## 0.23.0 2026-12-29
 
 - **An upload's flat bottom stays flat without a preset too.** An open model that stands on a flat bottom, such as a vase or a cup, now opens with **Hold the flat bottom** on (Simulation › Gravity), and the status says so. Before, only the presets did that. On a vase base 60 mm across, grown for 600 steps as it opens, the bottom sank and bent by 0.24 to 0.75 mm; now it doesn't move. Its walls still move with the folds, and its width changes by about 1.5%.

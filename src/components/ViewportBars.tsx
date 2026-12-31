@@ -9,6 +9,11 @@ type Props = {
   tool: Tool
   brush: BrushSettings
   canUndo: boolean
+  // Undo takes back what Turn it as it grows did, before any stroke.
+  undoesTurn: boolean
+  // Turn it as it grows is on, with its ways out.
+  turning: { onDone: () => void; onPutBack: () => void } | null
+  touchScreen: boolean
   overlay: Overlay
   view: DiskView
   ghost: boolean
@@ -58,8 +63,8 @@ export function ViewportBars(props: Props) {
   const set = (patch: Partial<BrushSettings>) => props.onBrush({ ...brush, ...patch })
   // On a phone the tools fill their bar, so Undo stands with the brush's settings, where the finger is.
   const phone = useMediaQuery('(max-width: 599px)')
-  const undo = <button type="button" disabled={!props.canUndo} aria-label="Undo brush stroke" data-key="⌘Z"
-    data-tip={props.canUndo ? 'Undo the last brush stroke.' : 'No brush strokes to undo yet.'} onClick={props.onUndo}>Undo</button>
+  const undo = <button type="button" disabled={!props.canUndo} aria-label={props.undoesTurn ? 'Undo Turn it as it grows' : 'Undo brush stroke'} data-key="⌘Z"
+    data-tip={props.undoesTurn ? 'Put the model back as it was before Turn it as it grows.' : props.canUndo ? 'Undo the last brush stroke.' : 'No brush strokes to undo yet.'} onClick={props.onUndo}>Undo</button>
   return <div className="viewport-bars">
     <div className="viewport-bar-row">
       <div className="floating-bar glass" role="group" aria-label="Viewport tools">
@@ -110,8 +115,14 @@ export function ViewportBars(props: Props) {
     {props.overlay === 'print' && <div className="floating-bar glass print-bar" role="group" aria-label="Print check">
       <BarSlider label="Support angle" value={props.printAngle} display={`${props.printAngle}°`} min={PRINT_ANGLE_RANGE[0]} max={PRINT_ANGLE_RANGE[1]} step={1}
         title="Surfaces that face down and lean out flatter than this, counted up from the bed, need support. 30° is Bambu Studio's default, 45° the classic rule." onChange={props.onPrintAngle} />
-      <button type="button" data-tip="Turn the view to look at the model from below, where supports go. Frame turns it back." onClick={props.onBelow}>From below</button>
+      <button type="button" disabled={Boolean(props.turning)} data-tip={props.turning ? 'Turn the model over yourself.' : 'Turn the view to look at the model from below, where supports go. Frame turns it back.'} onClick={props.onBelow}>From below</button>
       <span className="print-readout" role={props.changing ? undefined : 'status'} data-tip="Counted on the surface in the 3D view: the wall or print solid when it's shown, otherwise the sheet, as a wall with two sides. A slicer may differ a little: it skips small overhangs, and adds supports only when they're switched on.">{props.printReadout}</span>
+    </div>}
+    {props.turning && <div className="floating-bar glass placing-bar turn-bar" role="group" aria-label="Turn it as it grows">
+      <span role="status">{brushing ? (props.touchScreen ? 'One finger brushes. Choose Orbit to turn the model.' : 'Right-drag to turn the model. Its growth hangs toward the floor.')
+        : `${props.touchScreen ? 'Drag' : 'Drag, or press the arrow keys,'} to turn the model. Its growth hangs toward the floor.`}</span>
+      <button type="button" className="quiet" data-tip="Go back to the model as it was before you started." onClick={props.turning.onPutBack}>Put it back</button>
+      <button type="button" data-tip="Stop growing and keep this shape. Gravity goes back to your own setting." data-key="Esc" onClick={props.turning.onDone}>Done</button>
     </div>}
     {props.edgesHint && <div className="floating-bar glass placing-bar edges-bar" role="group" aria-label="Edges">
       <span role="status">{props.edgesHint}</span>

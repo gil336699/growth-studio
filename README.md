@@ -188,7 +188,17 @@ The **Form** tab reports waves on each growing rim, size compared with the start
 
 The **Mesh** menu sets what is drawn on the surface: nothing (**Surface**), the **Triangles** that grow, **Voronoi** cells, or **Cell fans**, the cells with lines to their centers. A cell is the part of the surface nearer to one vertex than to any other. On the default disk that is measured on the flat disk it started as, so the pattern grows with the sheet. On an upload it's measured in a straight line on the shape as it is now, so a cell can take in a patch across a thin wall or a narrow gap. A print solid has no such lines, so choosing one of those views puts the solid aside until you choose Surface again.
 
-In the **Explore** tab, **Presets** set layers, settings and where growth stops for common forms: lettuce edge, petal, coral, collar, collar upright, bloom, and brain folds. A flat bottom the shape stands on is held still, with a preset as without one, so it stays flat on the bed. The next preset takes off what the last one changed, and leaves what you set or painted yourself. Once the model has grown, the fine mesh of Brain folds, and the parts it keeps from growing and holds still, stay until Reset. **Explore variants** grows four versions from the current shape that differ in one setting, such as Bend stiffness or Core firmness, so you can continue the one you like.
+In the **Explore** tab, **Presets** set layers, settings and where growth stops for common forms: lettuce edge, petal, coral, collar, collar upright, bloom, and brain folds. A flat bottom the shape stands on is held still, with a preset as without one, so it stays flat on the bed. The next preset takes off what the last one changed, and leaves what you set or painted yourself. Once the model has grown, the fine mesh of Brain folds, and the parts it keeps from growing and holds still, stay until Reset. **Explore variants** grows four versions from the current shape that differ in one setting, such as Bend stiffness or Core firmness, so you can continue the one you like. Variants go when you open another model or reset this one.
+
+### Experiment: Turn it as it grows
+
+**Turn it as it grows**, at the bottom of the **Explore** tab, keeps gravity in the room while you turn the model. Usually a drag turns only your view, and gravity stays fixed to the model. Here a drag turns the model itself, all the way over if you like, and what grows hangs toward the floor, however you hold it.
+
+1. Choose **Turn it as it grows**. The model stands up, seen a little from above, and grows one step at a time, about 25 a second on a small mesh.
+2. Drag it, or press the arrow keys: each press turns it by 15°. Paint and Erase work meanwhile; then the right mouse button turns it. **Frame** stands it up again. **Stop** and **Play growth** pause and carry on.
+3. **Done**, Esc or Back ends it and keeps the form. **Put it back**, or **Undo** afterward, brings back the model, its timeline and its settings as they were. After more growth or another edit, go back on the timeline instead: the step where you started is always on it.
+
+The pull is 50% strength, on the growth field only, and everything else is held in place, as with **Gravity**. Your own gravity settings, Stop at and Playback speed aren't used while it's on, and come back after. It needs no camera or motion sensor.
 
 ## Keyboard shortcuts
 
@@ -204,7 +214,8 @@ In the **Explore** tab, **Presets** set layers, settings and where growth stops 
 | F | Frame the model |
 | 1 to 4 | Mesh view |
 | ⌘S or Ctrl+S | Save project |
-| Esc | Back to orbit |
+| Esc | Back to orbit; ends Turn it as it grows |
+| Arrow keys | Turn the model, while Turn it as it grows is on |
 | ? | Show shortcuts |
 
 ## How the simulation works
@@ -279,6 +290,7 @@ npm run build
 - `src/components/`: the viewport, layers, timeline, and variant panels
 - `src/physics/`: the growing surface, growth layers, contact, bending, remeshing, and the lines of the Voronoi and Cell fans views (`diskVoronoi.ts` for a disk, `surfaceVoronoi.ts` for an uploaded surface). `src/physics/reference/` keeps 0.19.2's contact and bending code and 0.20.0's code for those lines, used only by the tests that check the faster code gives the same numbers and the same lines
 - `src/lib/useCellDiagram.ts`: has the cell lines made in `src/physics/cells.worker.ts`, one mesh at a time. They come as points on triangles rather than in space, so `src/components/CellLines.tsx` and `cellShader.ts` can keep them on the moving sheet, on the graphics chip, until the next ones are ready
+- `src/lib/turn.ts` and `src/components/Turner.tsx`: Turn it as it grows. The first works out where the floor is in the model's directions, the second turns the camera around the model; it's loaded when it's first used
 - `src/lib/`: STL and OBJ import, the handoff from Remesh Studio (`handoff.ts`, the same file as in Remesh Studio), project files, export, thickness for printing (`thicken.ts`), presets, readouts, and symmetry
 - `src/lib/printSolid.ts`: the print solid for the File tab's settings and the Edges tool's loops, from `sheetSolid.ts` (a sheet smoothed by `smoothSheet.ts`, rounded by `roundEdges.ts` and given its wall by `thicken.ts`) or `closedSolid.ts` (a closed shape's). `usePrintSolid.ts` has it made in `printSolid.worker.ts`, or on the page where the worker can't start, and `solidCheck.worker.ts` checks that it's closed and where it crosses itself
 - `src/lib/printCheck.ts`: the print check (what needs support, what sits on the bed, and low points), counted for the view by `usePrintCheck.ts` and colored by `src/components/printShader.ts`

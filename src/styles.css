@@ -346,6 +346,9 @@ button.term:active:not(:disabled) { transform: none; }
 .bar-segment .term::after { content: ''; position: absolute; inset: -12px -8px -3px; }
 .floating-bar.placing-bar { gap: 10px; padding: 4px 4px 4px 14px; font-weight: 500; }
 .floating-bar.placing-bar button, .floating-bar.placing-bar button:hover:not(:disabled) { background: var(--button); color: var(--on-button); }
+.floating-bar.turn-bar { flex-wrap: nowrap; border-radius: 22px; }
+.floating-bar.turn-bar button { flex: none; }
+.floating-bar.turn-bar button.quiet, .floating-bar.turn-bar button.quiet:hover:not(:disabled) { background: var(--well); color: var(--label); }
 .bar-select { display: flex; align-items: center; gap: 6px; margin: 0 2px 0 8px; color: var(--label-2); font-size: 11.5px; }
 .bar-select select { border-radius: 999px; }
 @media (max-width: 1399px) {

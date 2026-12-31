@@ -1,12 +1,11 @@
 import { Line as FatLine, OrbitControls } from '@react-three/drei'
 import { Canvas, useFrame, type ThreeEvent } from '@react-three/fiber'
-import { type ComponentRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ComponentRef, type ComponentType, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, Line, LineBasicMaterial, MathUtils, MOUSE, NeutralToneMapping, Quaternion, TOUCH, Vector3,
+  BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, Line, LineBasicMaterial, MOUSE, NeutralToneMapping, Quaternion, TOUCH, Vector3,
   type PerspectiveCamera, type WebGLRenderer,
 } from 'three'
 import type { BrushSettings, DiskView, Overlay } from '../lib/diskProject'
-import { fitDistance, freeShare, middleOf } from '../lib/frameView'
 import { symmetricPoints, verticalAxis } from '../lib/symmetry'
 import type { Tool } from '../lib/tools'
 import type { DiskSession } from '../lib/diskSession'
@@ -17,6 +16,8 @@ import { useCellDiagram } from '../lib/useCellDiagram'
 import { CellLines } from './CellLines'
 import { createCellShader } from './cellShader'
 import { createPrintShader, lowPointDot, type PrintView } from './printShader'
+import { fitCamera } from './fitCamera'
+import type { TurnerProps } from './Turner'
 import { ViewBoundary, ViewCard } from './ViewBoundary'
 
 type Disk = DiskSession
@@ -321,6 +322,8 @@ export function Viewport(props: SheetProps & {
   cameraKey: number
   // Changes each time the view should turn to look at the model from below.
   belowKey?: number
+  // Turn it as it grows, while it's on, and while the view goes back after it.
+  turn?: { View: ComponentType<TurnerProps>; props: Omit<TurnerProps, 'brushing' | 'modelRef' | 'controlsRef' | 'releaseRef'> } | null
   // Called if drawing the view fails.
   onFail: () => void
 }) {
@@ -337,24 +340,22 @@ export function Viewport(props: SheetProps & {
   // Frame goes back to the first view, and farther out along it when the model has outgrown it.
   const framed = useRef(props.disk)
   useEffect(() => { framed.current = props.disk })
+  // Gives the camera back as it was before Turn it as it grows, at once.
+  const releaseTurn = useRef<(() => void) | null>(null)
   useEffect(() => {
     const orbit = controls.current
     if (!props.cameraKey || !orbit) return
+    releaseTurn.current?.()
     // The view glides on for a moment after a drag, and would drift away from here: an update without damping ends that.
     orbit.enableDamping = false
     orbit.update()
     orbit.enableDamping = true
     orbit.reset()
     const points = framed.current.positions, camera = orbit.object as PerspectiveCamera
-    const boxes = (name: string) => [...document.querySelectorAll(name)].map(element => element.getBoundingClientRect())
-    const free = freeShare(orbit.domElement!.getBoundingClientRect(), { beside: boxes('.side-panel'), above: boxes('.floating-bar'), below: boxes('.timeline') })
-    // A little air around it.
-    const tanY = 0.94 * Math.tan(MathUtils.degToRad(camera.fov / 2))
-    const back = camera.position.clone().sub(orbit.target), middle = middleOf(points)
-    const tans = [tanY * camera.aspect * free.x, tanY * free.y] as const
-    if (fitDistance(points, [0, 0, 0], back.toArray(), ...tans) <= back.length()) return
+    const back = camera.position.clone().sub(orbit.target), { middle, fits, distance } = fitCamera(orbit.domElement as HTMLElement, camera, points, back)
+    if (fits) return
     orbit.target.set(...middle)
-    camera.position.copy(orbit.target).add(back.setLength(fitDistance(points, middle, back.toArray(), ...tans)))
+    camera.position.copy(orbit.target).add(back.setLength(distance))
     orbit.update()
   }, [props.cameraKey])
   // From below and a little to the side, at the same distance, so the undersides that need support face the camera.
@@ -372,7 +373,8 @@ export function Viewport(props: SheetProps & {
         aria-label="3D view of the growing surface. Drag to orbit, scroll to zoom. Use the controls to step, play, and inspect growth.">
         <ambientLight intensity={1} /><CameraLamp />
         <Sheet {...props} />
-        {props.gravityArrow && <arrowHelper args={props.gravityArrow} />}
+        {props.gravityArrow && !props.turn && <arrowHelper args={props.gravityArrow} />}
+        {props.turn && <props.turn.View {...props.turn.props} brushing={editing} modelRef={framed} controlsRef={controls} releaseRef={releaseTurn} />}
         {/* While editing, one finger paints and two fingers zoom and turn. */}
         <OrbitControls ref={controls} makeDefault
           touches={editing ? { ONE: undefined, TWO: TOUCH.DOLLY_ROTATE } : { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN }}
