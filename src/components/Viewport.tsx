@@ -323,7 +323,7 @@ export function Viewport(props: SheetProps & {
   // Changes each time the view should turn to look at the model from below.
   belowKey?: number
   // Turn it as it grows, while it's on, and while the view goes back after it.
-  turn?: { View: ComponentType<TurnerProps>; props: Omit<TurnerProps, 'brushing' | 'modelRef' | 'controlsRef' | 'releaseRef'> } | null
+  turn?: { id: number; View: ComponentType<TurnerProps>; props: Omit<TurnerProps, 'brushing' | 'modelRef' | 'controlsRef' | 'releaseRef'> } | null
   // Called if drawing the view fails.
   onFail: () => void
 }) {
@@ -374,7 +374,7 @@ export function Viewport(props: SheetProps & {
         <ambientLight intensity={1} /><CameraLamp />
         <Sheet {...props} />
         {props.gravityArrow && !props.turn && <arrowHelper args={props.gravityArrow} />}
-        {props.turn && <props.turn.View {...props.turn.props} brushing={editing} modelRef={framed} controlsRef={controls} releaseRef={releaseTurn} />}
+        {props.turn && <props.turn.View key={props.turn.id} {...props.turn.props} brushing={editing} modelRef={framed} controlsRef={controls} releaseRef={releaseTurn} />}
         {/* While editing, one finger paints and two fingers zoom and turn. */}
         <OrbitControls ref={controls} makeDefault
           touches={editing ? { ONE: undefined, TWO: TOUCH.DOLLY_ROTATE } : { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN }}

@@ -2,7 +2,7 @@
 
 ## 0.24.0 2026-12-31
 
-**An experiment to try: Turn it as it grows** (Explore › Experiment). Gravity stays in the room while you turn the model, the way it does for a plant pot in your hands. Drag the model, or press the arrow keys, and what grows hangs toward the floor however you hold it: turn a bowl over halfway, and its rim curls back the other way. **Done**, Esc or Back keeps the form, and one **Undo** puts the model back as it was. You can paint while it grows and turns. Nothing changes if you don't use it, and your own gravity setting comes back after.
+**An experiment to try: Turn it as it grows** (Explore › Experiment). Gravity stays in the room while you turn the model, as it would for a bowl of soft clay in your hands. Drag the model, or press the arrow keys, and what grows hangs toward the floor however you hold it: turn a bowl upside down, and within seconds its rim curls back the other way. **Done**, Esc or Back keeps the form, and one **Undo** puts the model back as it was. You can paint while it grows and turns. Nothing changes if you don't use it, and your own gravity setting comes back after.
 
 **Fixes**
 

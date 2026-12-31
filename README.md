@@ -194,11 +194,13 @@ In the **Explore** tab, **Presets** set layers, settings and where growth stops 
 
 **Turn it as it grows**, at the bottom of the **Explore** tab, keeps gravity in the room while you turn the model. Usually a drag turns only your view, and gravity stays fixed to the model. Here a drag turns the model itself, all the way over if you like, and what grows hangs toward the floor, however you hold it.
 
-1. Choose **Turn it as it grows**. The model stands up, seen a little from above, and grows one step at a time, about 25 a second on a small mesh.
-2. Drag it, or press the arrow keys: each press turns it by 15°. Paint and Erase work meanwhile; then the right mouse button turns it. **Frame** stands it up again. **Stop** and **Play growth** pause and carry on.
-3. **Done**, Esc or Back ends it and keeps the form. **Put it back**, or **Undo** afterward, brings back the model, its timeline and its settings as they were. After more growth or another edit, go back on the timeline instead: the step where you started is always on it.
+1. Choose **Turn it as it grows**. The model stands up, seen a little from above, and grows one step at a time, up to 25 a second.
+2. Drag it, or press the arrow keys: each press turns it by 15°. Paint and Erase work meanwhile; then the right mouse button turns it, or on a touch screen choose Orbit again. **Frame** stands it up again. **Stop** and **Play growth** pause and carry on.
+3. **Done**, Esc or Back ends it and keeps the form. **Put it back**, or **Undo** afterward, brings back the model, its timeline and its settings as they were. Print settings, such as Add thickness, leave that Undo in place. After more growth or another edit, go back on the timeline instead.
 
-The pull is 50% strength, on the growth field only, and everything else is held in place, as with **Gravity**. Your own gravity settings, Stop at and Playback speed aren't used while it's on, and come back after. It needs no camera or motion sensor.
+What grows swings over within seconds of a turn, so the way you hold it last shapes it most; earlier turns mainly change how the folds lie. Held upside down, a bowl's rim grows upward, as with **Collar, upright**, so it needs less support in print. It works best on an open sheet. A closed shape on its soft core changes only a little, and a sheet that grows everywhere, with nothing to hold it up, can't be turned.
+
+The pull is 50% strength, on the growth field only, and everything else is held in place, as with **Gravity**. If you grow on after **Done** without gravity, the hang slowly relaxes. Your own gravity settings, Stop at and Playback speed aren't used while it's on, and come back after. It needs no camera or motion sensor.
 
 ## Keyboard shortcuts
 

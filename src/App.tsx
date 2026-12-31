@@ -15,7 +15,7 @@ import { ViewportBars } from './components/ViewportBars'
 import { BRUSH_TOOLS, rimName, type Tool } from './lib/tools'
 import { useMediaQuery } from './lib/useMediaQuery'
 import { createDiskSession, type DiskSession } from './lib/diskSession'
-import { hasSnapshotAt, keepSnapshots, putSnapshot, variantTimeline, type PlayConfig, type Snap } from './lib/playback'
+import { growsPast, hasSnapshotAt, keepSnapshots, putSnapshot, type PlayConfig, type Snap } from './lib/playback'
 import {
   BRUSH_DEFAULTS, deserializeDiskProject, serializeDiskProject, STOP_DEFAULTS, THICKNESS_DEFAULTS,
   type BrushSettings, type DiskView, type Overlay, type Phase, type StopAt, type Thickness,
@@ -194,6 +194,9 @@ export function App() {
   // Settings changed, apart from the edits above: a new surface keeps most of them, so replacing the model doesn't lose them.
   const [tuned, setTuned] = useState(0)
   const [savedPoint, setSavedPoint] = useState({ step: 0, edits: 0, tuned: 0 })
+  // How many of those were for the print only, which don't touch the shape: Undo after Turn it as it grows outlasts them.
+  const [printEdits, setPrintEdits] = useState(0)
+  const forPrint = () => setPrintEdits(value => value + 1)
   // What was last said beside the playback buttons, and whether what to do next goes after it. That is worked out as it's
   // shown, since it changes while the text stands: once Grow anyway is chosen, say.
   const [said, setSaid] = useState<{ text: string; next: 'play' | 'phases' | null }>({ text: '', next: null })
@@ -232,14 +235,14 @@ export function App() {
   // Off at once when it ends, before the view knows.
   const pulling = useRef(false)
   // The model, its timeline and its settings from before, to put back; and after it, for as long as nothing else has changed.
-  type Before = { snap: Snap; snapshots: Snap[]; viewing: number | null; mechanics: Mechanics }
+  type Before = { snap: Snap; snapshots: Snap[]; viewing: number | null; mechanics: Mechanics; stopAt: StopAt; phases: Phase[]; applied: Applied | null; foldChoice: FoldSize }
   const beforeTurn = useRef<Before | null>(null)
-  const [turned, setTurned] = useState<Before & { disk: DiskSession; edits: number; tuned: number; runs: number } | null>(null)
-  const [runs, setRuns] = useState(0)
-  const undoesTurn = turned !== null && !turning && turned.disk === disk && turned.edits === edits && turned.tuned === tuned && turned.runs === runs
+  const [turned, setTurned] = useState<Before & { disk: DiskSession; changes: number; runs: number } | null>(null)
+  const [runs, setRuns] = useState(0), shapeChanges = edits + tuned - printEdits
+  const undoesTurn = turned !== null && !turning && turned.disk === disk && turned.changes === shapeChanges && turned.runs === runs
   // Actions that replace the current design ask first in an in-app dialog; browser confirm dialogs can be blocked.
   const [pending, setPending] = useState<{ title: string; confirm: string; run: () => void } | null>(null)
-  // replaces: whether the settings go too, as with the brain's recipe or another project.
+  // replaces: whether the settings go too, as with the brain's recipe, another project, or a sheet after a closed shape.
   const guard = (title: string, confirm: string, run: () => void, replaces = false) => {
     if (replaces ? unsaved : unsavedModel) setPending({ title, confirm, run })
     else run()
@@ -433,7 +436,7 @@ export function App() {
   }, [printSolid])
   const crossings = solidCheck?.solid === printSolid ? solidCheck : null
   // A change to the solid makes the last export's message out of date.
-  const changeThickness = (patch: Partial<Thickness>) => { setThickness(current => ({ ...current, ...patch })); setExportStatus(''); touch() }
+  const changeThickness = (patch: Partial<Thickness>) => { setThickness(current => ({ ...current, ...patch })); setExportStatus(''); touch(); forPrint() }
   const sideName = thickness.side === 'both' ? '' : (WALL_SIDES.find(s => s.side === thickness.side)![input ? 'stl' : 'disk'][0]).toLowerCase()
   const crossingCount = crossings ? `${crossings.capped ? 'more than ' : ''}${crossings.pairs.toLocaleString()} ${crossings.pairs === 1 && !crossings.capped ? 'place' : 'places'}` : ''
   // The print solid covers the triangles and cell lines of a paused model, so choosing one of those views puts the solid
@@ -495,9 +498,11 @@ export function App() {
   // Back ends Turn it as it grows before it leaves the page; ended another way, its place in the history goes.
   const leaveTurnPage = () => { if ((history.state as { growthTurn?: boolean } | null)?.growthTurn) history.back() }
   // Swap in a new solver state and the controls that describe it.
+  // Growth starts: the model is no longer as it was after the last look back, or after Turn it as it grows.
+  const countRun = () => { setRuns(value => value + 1); setTurned(null) }
   const adopt = (next: DiskSession, keepTimeline = false) => {
     // Another model, or another moment of this one, is not the one being turned.
-    if (turning) { leaveTurnPage(); pulling.current = false; setTurn('off') }
+    if (turning) { leaveTurnPage(); pulling.current = false; beforeTurn.current = null; setTurn('off') }
     setTurned(null)
     setDisk(next)
     setLayersState(next.layers)
@@ -927,13 +932,14 @@ export function App() {
   }
   // What was said about the shape before no longer holds once it grows on or another snapshot is shown.
   const clearMessages = () => { setNotice(''); setExportStatus('') }
-  // The snapshot shown last, to leave it as it is unless something was painted or changed on it.
-  const lookedAt = useRef<{ disk: DiskSession; edits: number } | null>(null)
+  // The snapshot shown last, to leave it as it is unless it has grown on, or something was
+  // painted or changed on it.
+  const lookedAt = useRef<{ disk: DiskSession; edits: number; runs: number } | null>(null)
   const scrub = async (index: number | null) => {
     // Leaving the live shape keeps it as the newest snapshot, so scrubbing back to the end loses nothing. Leaving an
     // earlier one keeps what was painted or changed there.
     let list = snapshots
-    const untouched = lookedAt.current?.disk === disk && lookedAt.current.edits === edits
+    const untouched = lookedAt.current?.disk === disk && lookedAt.current.edits === edits && lookedAt.current.runs === runs
     if (!untouched && (viewing === null || hasSnapshotAt(snapshots, step))) {
       const left = await disk.requestSnap()
       // Not thinned here, which would move the snapshot asked for to another index.
@@ -944,7 +950,7 @@ export function App() {
     const snap = list[target]
     if (!snap) return
     const restored = createDiskSession(createGrowingDisk(input ?? undefined, mechanics.remeshLength, snap.snapshot), { source: input, mechanics })
-    lookedAt.current = { disk: restored, edits }
+    lookedAt.current = { disk: restored, edits, runs }
     adopt(sameFile(restored), true)
     setViewing(index)
     clearMessages()
@@ -966,7 +972,7 @@ export function App() {
   const play = () => {
     branchIfViewingPast()
     keepStart()
-    setRuns(value => value + 1)
+    countRun()
     clearMessages()
     if (showQuickStart) closeQuickStart()
     setRunning(true)
@@ -974,37 +980,52 @@ export function App() {
   const stepOnce = () => {
     branchIfViewingPast()
     keepStart()
-    setRuns(value => value + 1)
+    countRun()
     clearMessages()
     setManualQueue(manualSteps)
   }
+  // Gravity holds the parts that don't grow, and a core holds the rest. With neither, the whole model would fall.
+  const growsAll = useMemo(() => disk.field.every(value => value > 0),
+  // The field changes in place; its revision tracks it.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [disk, disk.field, disk.fieldRevision])
+  const turnFalls = growsAll && mechanics.coreStiffness <= 0
   // Turn it as it grows: gravity stays in the room while you turn the model, so what grows hangs toward the floor however
   // you hold it. Your own settings stay as they are; only the solver is told of this pull.
-  const pullNow = (settings: Mechanics) => ({ ...settings, gravity: TURN_PULL, ...pull.current })
-  const startTurn = async () => {
-    const from = disk
-    let view = TurnView
-    try {
-      view ??= { View: (await import('./components/Turner')).Turner }
-    } catch {
-      setNotice("Turn it as it grows couldn't load. Save the project, then reload the page.")
-      return
-    }
-    const snap = await from.requestSnap()
-    if (diskNow.current !== from || activeNow.current) return
-    // Always on the timeline, to come back to.
+  const pullNow = (settings: Mechanics) => ({ ...settings, gravity: settings.coreStiffness > 0 || !growsAll ? TURN_PULL : 0, ...pull.current })
+  const [turnId, setTurnId] = useState(0), turnStarting = useRef(false)
+  const beginTurn = (view: { View: ComponentType<TurnerProps> }, snap: Snap, from: DiskSession) => {
+    // Another model may have been opened, or growth started, while it loaded.
+    if (disk !== from || active || !canSimulate || relaxing || turnFalls || step !== snap.mark.step) return
+    // On the timeline too, to come back to later.
     const list = putSnapshot(snapshots, snap)
-    beforeTurn.current = { snap, snapshots: list, viewing, mechanics }
+    beforeTurn.current = { snap, snapshots: list, viewing, mechanics, stopAt, phases, applied: applied.current, foldChoice }
     setSnapshots(list)
     pull.current = { gravityTilt: 0, gravityHeading: 0 }
     pulling.current = true
     setTurnView(view)
+    setTurnId(value => value + 1)
+    setLevelKey(0)
     setTool('orbit')
     setTurn('on')
     history.pushState({ growthTurn: true }, '')
     play()
     // On a phone the button is a long way below the model.
     document.querySelector('.stage')?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  }
+  const startTurn = async () => {
+    if (turnStarting.current) return
+    turnStarting.current = true
+    const from = disk
+    try {
+      const view = TurnView ?? { View: (await import('./components/Turner')).Turner }
+      const snap = await from.requestSnap()
+      beginTurnLatest.current(view, snap, from)
+    } catch {
+      setNotice("Turn it as it grows couldn't load. Save the project, then reload the page.")
+    } finally {
+      turnStarting.current = false
+    }
   }
   const endTurn = () => {
     // The step back in the history that another way out takes is heard here too, before the page has caught up.
@@ -1015,38 +1036,46 @@ export function App() {
     setTurn('leaving')
     disk.setMechanics(mechanics)
     const before = beforeTurn.current!
+    beforeTurn.current = null
     if (!active && step === before.snap.mark.step) { setNotice(''); return }
-    setTurned({ ...before, disk, edits, tuned, runs })
-    setNotice(`Kept what grew as you turned it. ${touchScreen ? 'Put it back is under Explore.' : 'Undo puts it back as it was.'}`)
+    setTurned({ ...before, disk, changes: shapeChanges, runs })
+    setNotice(`Kept, and stood up again. ${touchScreen ? 'To undo it, choose Put it back under Explore.' : 'Undo puts it back as it was.'}`)
   }
   const putBack = () => {
     const before = turning ? beforeTurn.current : turned
     if (!before) return
     stopPlayback()
     const back = createDiskSession(createGrowingDisk(input ?? undefined, before.mechanics.remeshLength, before.snap.snapshot), { source: input, mechanics: before.mechanics })
+    beforeTurn.current = null
     setMechanics(before.mechanics)
+    setStopAt(before.stopAt)
+    setPhases(before.phases)
+    applied.current = before.applied
+    setFoldChoice(before.foldChoice)
     adopt(sameFile(back), true)
     setSnapshots(before.snapshots)
     setViewing(before.viewing)
     setExportStatus('')
     setNotice('Put back as it was before you turned it.')
   }
-  const endTurnLatest = useRef(endTurn), activeNow = useRef(active)
-  useEffect(() => { endTurnLatest.current = endTurn; activeNow.current = active })
+  const endTurnLatest = useRef(endTurn), beginTurnLatest = useRef(beginTurn)
+  useEffect(() => { endTurnLatest.current = endTurn; beginTurnLatest.current = beginTurn })
+  // A reload while it was on leaves its place in the history behind.
+  useEffect(() => { if ((history.state as { growthTurn?: boolean } | null)?.growthTurn) history.replaceState(null, '') }, [])
   useEffect(() => {
-    // A reload while it was on leaves its place in the history behind.
-    if (!turning) { if ((history.state as { growthTurn?: boolean } | null)?.growthTurn && !beforeTurn.current) history.replaceState(null, ''); return }
+    if (!turning) return
     const back = () => endTurnLatest.current()
     window.addEventListener('popstate', back)
     return () => window.removeEventListener('popstate', back)
   }, [turning])
   // A setting changed meanwhile, and the start, reach the solver with the pull of the room.
-  useEffect(() => { if (turning) disk.setMechanics(pullNow(mechanics)) }, [turning, mechanics, disk])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (turning) disk.setMechanics(pullNow(mechanics)) }, [turning, mechanics, disk, growsAll])
   const runPhases = () => {
     if (!phases.length) return
     branchIfViewingPast()
     keepStart()
-    setRuns(value => value + 1)
+    countRun()
     phaseRun.current = true
     setPhaseIndex(0)
     clearMessages()
@@ -1151,16 +1180,16 @@ export function App() {
     const held = (bottom || (input && next.made.holdBottom > 0)) && heldBottom({ rest: shown.rest, positions: shown.positions, indices: shown.indices, field: grown ? null : shown.field }, BED_MM / mmPerUnit)
     setNotice(`Applied ${preset.name}.${held ? ` ${HELD_NOW[held]}` : ''}`, built.phases ? 'phases' : 'play')
   }
-  const useVariant = (snapshot: DiskSnapshot, variantMechanics: Mechanics, variantLayers: GrowthLayer[], from: number) => {
+  const useVariant = (snapshot: DiskSnapshot, variantMechanics: Mechanics, variantLayers: GrowthLayer[], history: Snap[]) => {
     stopPlayback()
-    branchIfViewingPast()
+    setViewing(null)
     const grown = createGrowingDisk(input ?? undefined, variantMechanics.remeshLength, snapshot)
     grown.setLayers(variantLayers)
     const next = createDiskSession(grown, { source: input, mechanics: variantMechanics })
     setMechanics(variantMechanics)
     adopt(next, true)
     const snap = next.snapNow()
-    setSnapshots(current => keepSnapshots(variantTimeline(current, from, snap)))
+    setSnapshots(keepSnapshots([...history, snap]))
     touch()
     clearMessages()
     setNotice('Continuing from the chosen variant.')
@@ -1293,7 +1322,7 @@ export function App() {
     <div className="stage">
       <Viewport disk={disk} tick={tick} view={view} overlay={overlay} ghost={ghost} imported={Boolean(input)}
         tool={tool} canEdit={!loading} brush={brush} rimEdges={rimEdges} layers={layers} selectedLayerId={selectedLayer?.id ?? null}
-        turn={turn !== 'off' && TurnView ? { View: TurnView.View, props: { levelKey, ending: turn === 'leaving', onEnded: () => setTurn('off'),
+        turn={turn !== 'off' && TurnView ? { id: turnId, View: TurnView.View, props: { levelKey, ending: turn === 'leaving', onEnded: () => setTurn(now => now === 'leaving' ? 'off' : now),
           onPull: next => { if (!pulling.current) return; pull.current = next; disk.setMechanics(pullNow(mechanics)) } } } : null}
         onStroke={onStroke} onPlace={onPlace} gravityArrow={gravityArrow} cameraKey={cameraKey} belowKey={belowKey}
         solid={shownSolid} crossings={shownSolid ? crossings?.vertices ?? null : null}
@@ -1323,13 +1352,13 @@ export function App() {
         }} />
         <div className="button-row start-row">
           <button type="button" disabled={loading || !input} data-tip={input ? 'Go back to the flat default disk, an open sheet that grows from its rim.' : 'You are already using the default disk.'}
-            onClick={() => guard('Switch to the default disk?', 'Discard and switch', switchToDefaultDisk)}>Default disk</button>
+            onClick={() => guard('Switch to the default disk?', 'Discard and switch', switchToDefaultDisk, closedShape)}>Default disk</button>
           <button type="button" disabled={loading} data-tip="Start from the built-in brain: a smooth, unfolded brain made from an MRI scan, ready to fold with Brain folds."
             onClick={() => guard('Load the built-in brain?', 'Discard and load', () => void loadBrain(foldChoice), true)}>Built-in brain</button>
         </div>
         <div className="button-row one start-row">
           <button type="button" disabled={loading} data-tip="Load an STL or OBJ in millimeters, used as it is. An open surface, such as a vase, grows from its rims. A closed shape grows over its whole surface, like a brain, and keeps its walls and edges. An OBJ from Remesh Studio keeps its even triangles and split length."
-            onClick={() => guard('Load a new STL or OBJ?', 'Discard and choose a file', () => inputRef.current?.click())}>{loading ? 'Preparing…' : 'Upload STL or OBJ'}</button>
+            onClick={() => guard('Load a new STL or OBJ?', 'Discard and choose a file', () => inputRef.current?.click(), closedShape)}>{loading ? 'Preparing…' : 'Upload STL or OBJ'}</button>
         </div>
         {input?.brain?.builtin && <p className="hint credit">{BRAIN_CREDIT.short}. <a href={BRAIN_CREDIT.url} target="_blank" rel="noreferrer"
           data-tip={BRAIN_CREDIT.text}>Source</a></p>}
@@ -1361,7 +1390,7 @@ export function App() {
         <section><h2>Growth</h2>
           <div className="button-row" role="group" aria-label="Simulation mode">
             <button type="button" aria-pressed={!relaxing} disabled={Boolean(manualQueue)} data-tip={manualQueue ? STOP_FIRST : 'Add growth every step.'} onClick={() => chooseMode(false)}>Grow</button>
-            <button type="button" aria-pressed={relaxing} disabled={Boolean(manualQueue)} data-tip={manualQueue ? STOP_FIRST : 'Let the shape settle and smooth out without adding growth.'} onClick={() => chooseMode(true)}>Relax only</button>
+            <button type="button" aria-pressed={relaxing} disabled={Boolean(manualQueue) || turning} data-tip={turning ? 'Choose Done first: the model grows while you turn it.' : manualQueue ? STOP_FIRST : 'Let the shape settle and smooth out without adding growth.'} onClick={() => chooseMode(true)}>Relax only</button>
           </div>
           <Slider label="Growth rate" value={mechanics.growthRate} display={`${(mechanics.growthRate * 100).toFixed(2)}% ${mechanics.compoundGrowth ? 'of size ' : ''}/ step`}
             min={0} max={0.008} step={0.0005} title="How much the growth field expands each step. Higher grows faster; lower folds more evenly. Zero pauses growth." onChange={value => change('growthRate', value)} />
@@ -1458,7 +1487,7 @@ export function App() {
         canEdges={canEdges} edgesHint={tool !== 'edges' ? null : borders && !borders.sharp.length && !borders.smooth.length ? 'This shape has no designed edges to choose.'
           : `${edgeChoices.length ? `${edgeChoices.length} ${edgeChoices.length === 1 ? 'loop' : 'loops'} chosen. ` : ''}${touchScreen ? 'Tap an edge to add its loop, or tap it again to remove it' : 'Click an edge to choose its loop · Shift-click adds · Option-click removes'}`}
         onTool={setTool} onBrush={setBrush} onUndo={() => undoesTurn ? putBack() : undoStroke()} onOverlay={chooseOverlay} onView={chooseView} onGhost={setGhost}
-        printAngle={printAngle} printReadout={printReadout} changing={active} onPrintAngle={angle => { tune(); setPrintAngle(angle) }} onBelow={() => setBelowKey(k => k + 1)}
+        printAngle={printAngle} printReadout={printReadout} changing={active} onPrintAngle={angle => { tune(); forPrint(); setPrintAngle(angle) }} onBelow={() => setBelowKey(k => k + 1)}
         onFrame={pressFrame} />
       {showQuickStart && <section className="quick-start glass" aria-labelledby="quick-start-title">
         <h2 id="quick-start-title">Quick start</h2>
@@ -1549,17 +1578,18 @@ export function App() {
           </div>
           <p className="hint">Presets replace layers and growth settings. The current shape is kept.</p>
         </section>
-        <Variants disk={disk} model={model} source={input} mechanics={mechanics} mmPerUnit={mmPerUnit} layers={layers} onUse={(snapshot, settings, variantLayers, from) => {
-          // Growth past the step the variants grew from goes, so it asks first.
-          const use = () => useVariant(snapshot, settings, variantLayers, from)
-          if (Math.max(step, snapshots.at(-1)?.mark.step ?? 0) > from) guard('Continue from this variant?', 'Discard and continue', use)
+        <Variants disk={disk} model={model} source={input} mechanics={mechanics} mmPerUnit={mmPerUnit} layers={layers} timeline={snapshots} changes={shapeChanges} onUse={(snapshot, settings, variantLayers, history, changes) => {
+          // Growth or paint that didn't lead to the variant goes, so it asks first.
+          const use = () => useVariant(snapshot, settings, variantLayers, history)
+          if (changes !== shapeChanges || !hasSnapshotAt(history, step) || growsPast(snapshots, history)) guard('Continue from this variant?', 'Discard and continue', use)
           else use()
         }} />
         <section><h2>Experiment</h2>
-          <p className="hint">Hold the model as you would a plant pot. What grows hangs toward the floor, so each way you turn it leaves its mark on the form.</p>
-          <button type="button" className="wide" disabled={active || turning || relaxing || !canSimulate} onClick={() => void startTurn()}
+          <p className="hint">Gravity stays in the room while you turn the model, so what grows hangs toward the floor however you hold it. Best on an open sheet, such as the disk or a bowl.</p>
+          <button type="button" className="wide" disabled={active || turning || relaxing || turnFalls || !canSimulate} onClick={() => void startTurn()}
             data-tip={active || turning ? STOP_FIRST : blockedReason || (relaxing ? 'Choose Grow under Simulation first: Relax only adds no growth.'
-              : 'Grow slowly while you turn the model over in your hand. It ends when you choose Done, and Undo puts the model back.')}>Turn it as it grows</button>
+              : turnFalls ? 'Not while the whole sheet grows: nothing would hold it up. Turn off Whole surface, or erase growth somewhere.'
+                : 'Grow while you turn the model over, as if in your hand. It ends when you choose Done, and Undo puts the model back.')}>Turn it as it grows</button>
           {undoesTurn && <button type="button" className="wide" data-tip="Go back to the model as it was before you turned it." onClick={putBack}>Put it back</button>}
         </section>
       </TabPanel>
@@ -1584,7 +1614,7 @@ export function App() {
         <section><h2>Export mesh</h2>
           {input && <>
             <label data-tip="Move the exported mesh to the origin instead of keeping its position from the STL."><span>Center exported mesh <input type="checkbox" checked={centerExport}
-              onChange={event => { tune(); setCenterExport(event.currentTarget.checked); setExportStatus('') }} /></span></label>
+              onChange={event => { tune(); forPrint(); setCenterExport(event.currentTarget.checked); setExportStatus('') }} /></span></label>
             <p className="hint">{input.brain?.builtin ? 'The built-in brain has no file coordinates of its own. Center it to put it on the origin.'
               : input.sourceCenter ? 'Exports keep the STL coordinates unless you center the mesh.'
                 : 'This project predates coordinate preservation. Reimport the original STL to use its coordinates.'}</p>

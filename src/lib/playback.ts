@@ -27,8 +27,13 @@ export function putSnapshot(snaps: Snap[], snap: Snap): Snap[] {
   return [...snaps.slice(0, at), snap, ...snaps.slice(at + (snaps[at].mark.step === snap.mark.step ? 1 : 0))]
 }
 export const hasSnapshotAt = (snaps: Snap[], step: number) => snaps.some(snap => snap.mark.step === step)
-// The timeline of a variant grown from step `from`: what led there, then the variant. Later snapshots are of another growth.
-export const variantTimeline = (snaps: Snap[], from: number, snap: Snap): Snap[] => [...snaps.filter(s => s.mark.step <= from), snap]
+// What led to a shape, up to it: kept with the variants grown from it, since the timeline can go another way meanwhile.
+export const historyTo = (snaps: Snap[], snap: Snap): Snap[] => putSnapshot(snaps.filter(s => s.mark.step <= snap.mark.step), snap)
+// Whether the timeline holds growth that isn't part of that history, and would go with it.
+export const growsPast = (snaps: Snap[], history: Snap[]) => {
+  const end = history[history.length - 1].mark.step
+  return snaps.some(snap => !history.includes(snap) && snap.mark.step !== end)
+}
 // Settings that can change while playback runs.
 export type PlayConfig = { stepsPerUpdate: number; relaxing: boolean; every: number; stopAt: StopAt; phases: Phase[] }
 

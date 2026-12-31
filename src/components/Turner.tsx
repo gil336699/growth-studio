@@ -32,7 +32,12 @@ export function Turner({ brushing, onPull, levelKey, ending, onEnded, modelRef, 
   const latest = useRef({ onPull, brushing, ending, onEnded })
   useEffect(() => { latest.current = { onPull, brushing, ending, onEnded } })
   const still = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)').matches, [])
-  const arrow = useMemo(() => new ArrowHelper(UP.clone().negate(), new Vector3(), 0.55, '#ffda68', 0.13, 0.075), [])
+  // Seen through the model, which hangs around it.
+  const arrow = useMemo(() => {
+    const made = new ArrowHelper(UP.clone().negate(), new Vector3(), 0.55, '#ffda68', 0.13, 0.075)
+    for (const part of [made.line, made.cone]) { part.renderOrder = 4; for (const material of [part.material].flat()) { material.depthTest = false; material.transparent = true } }
+    return made
+  }, [])
   useEffect(() => () => arrow.dispose(), [arrow])
   const go = (to: Quaternion) => {
     if (still) { going.current = null; view.current.copy(to) } else going.current = { from: view.current.clone(), to, at: performance.now() }

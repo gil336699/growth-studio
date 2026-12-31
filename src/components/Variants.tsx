@@ -5,28 +5,32 @@ import type { VariantMessage, VariantRequest } from '../lib/variants.worker'
 import type { DISK_DEFAULTS, DiskSnapshot } from '../physics/growingDisk'
 import type { GrowthLayer } from '../physics/growthLayers'
 import type { DiskSession } from '../lib/diskSession'
+import { historyTo, type Snap } from '../lib/playback'
 
 type Mechanics = typeof DISK_DEFAULTS
 type Result = { value: number; label: string; done: number; snapshot?: DiskSnapshot; strain?: number; error?: string }
 
-export function Variants({ disk, model, source, mechanics, mmPerUnit, layers, onUse }: {
+export function Variants({ disk, model, timeline, changes, source, mechanics, mmPerUnit, layers, onUse }: {
   disk: DiskSession
   // Changes with the model: variants belong to the one they grew from.
   model: number
+  timeline: Snap[]
+  // Counts what was painted or set since the model was opened.
+  changes: number
   source: { positions: Float32Array; indices: Uint32Array } | null
   mechanics: Mechanics
   // Real millimeters in one of the solver's units, for the settings whose sliders are in mm.
   mmPerUnit: number
   layers: GrowthLayer[]
-  // from: the step they grew from.
-  onUse: (snapshot: DiskSnapshot, mechanics: Mechanics, layers: GrowthLayer[], from: number) => void
+  // history: the timeline up to the shape they grew from; changes: the count then.
+  onUse: (snapshot: DiskSnapshot, mechanics: Mechanics, layers: GrowthLayer[], history: Snap[], changes: number) => void
 }) {
   const [parameter, setParameter] = useState<Varied>('width')
   const [steps, setSteps] = useState(200)
   const [results, setResults] = useState<Result[]>([])
-  const [settings, setSettings] = useState<{ mechanics: Mechanics; layers: GrowthLayer[]; from: number }[]>([])
+  const [settings, setSettings] = useState<{ mechanics: Mechanics; layers: GrowthLayer[]; history: Snap[]; changes: number }[]>([])
   const [shownModel, setShownModel] = useState(model)
-  if (shownModel !== model) { setShownModel(model); setResults([]) }
+  if (shownModel !== model) { setShownModel(model); setResults([]); setSettings([]) }
   const workers = useRef<Worker[]>([])
   const canvases = useRef<(HTMLCanvasElement | null)[]>([])
   const rimLayers = layers.filter(layer => layer.kind === 'rim')
@@ -46,7 +50,7 @@ export function Variants({ disk, model, source, mechanics, mmPerUnit, layers, on
 
   const run = async () => {
     workers.current.forEach(worker => worker.terminate())
-    const { snapshot, mark } = await disk.requestSnap()
+    const start = await disk.requestSnap(), { snapshot } = start
     if (modelNow.current !== model) return
     const variants = variantValues(effective, base).map(value => {
       // Every rim layer changes in the same proportion as the first, whose width is the one shown.
@@ -56,7 +60,8 @@ export function Variants({ disk, model, source, mechanics, mmPerUnit, layers, on
       const nextMechanics = effective === 'width' ? mechanics : { ...mechanics, [effective]: value }
       return { value, layers: nextLayers, mechanics: nextMechanics }
     })
-    setSettings(variants.map(({ mechanics, layers }) => ({ mechanics, layers, from: mark.step })))
+    const history = historyTo(timeline, start)
+    setSettings(variants.map(({ mechanics, layers }) => ({ mechanics, layers, history, changes })))
     setResults(variants.map(({ value }) => ({ value, label: VARIED[effective].format(value, mmPerUnit), done: 0 })))
     workers.current = variants.map((variant, id) => {
       const worker = new Worker(new URL('../lib/variants.worker.ts', import.meta.url), { type: 'module' })
@@ -97,7 +102,7 @@ export function Variants({ disk, model, source, mechanics, mmPerUnit, layers, on
         <figcaption>
           <span>{result.label}</span>
           {result.error ? <small role="alert">{result.error}</small>
-            : result.snapshot ? <button type="button" data-tip="Continue from this variant, with its settings." onClick={() => onUse(result.snapshot!, settings[i].mechanics, settings[i].layers, settings[i].from)}>Use</button>
+            : result.snapshot ? <button type="button" data-tip="Continue from this variant, with its settings." onClick={() => onUse(result.snapshot!, settings[i].mechanics, settings[i].layers, settings[i].history, settings[i].changes)}>Use</button>
               : <small>{Math.round(result.done / steps * 100)}%</small>}
         </figcaption>
       </figure>)}

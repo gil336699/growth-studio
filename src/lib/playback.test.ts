@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasSnapshotAt, keepSnapshots, putSnapshot, variantTimeline, type Snap } from './playback'
+import { growsPast, hasSnapshotAt, historyTo, keepSnapshots, putSnapshot, type Snap } from './playback'
 
 const snap = (step: number, vertices: number) => ({ mark: { step, strain: 0, size: 1 }, snapshot: { positions: { length: vertices * 3 } } }) as unknown as Snap
 // The timeline as playback fills it: a snapshot every 50 steps, on a mesh with this many vertices then.
@@ -54,9 +54,14 @@ describe('what the timeline keeps when the model changes while it stands still',
     expect(hasSnapshotAt(line, 50)).toBe(true)
     expect(hasSnapshotAt(line, 137)).toBe(false)
   })
-  it('leaves out what grew after the step a variant grew from', () => {
-    // Grown on to step 100 while the variants, from step 0, grew to 200: those steps don't lead to the variant.
-    expect(steps(variantTimeline(line, 0, snap(200, 10)))).toEqual([0, 200])
-    expect(steps(variantTimeline(line, 100, snap(300, 10)))).toEqual([0, 50, 100, 300])
+  it('knows what led to a variant, and what else the timeline holds', () => {
+    const from = snap(70, 10), history = historyTo(line, from)
+    expect(steps(history)).toEqual([0, 50, 70])
+    // Looking back, or with the shape they grew from put on the timeline again, there is nothing to lose.
+    expect(growsPast(line.slice(0, 2), history)).toBe(false)
+    expect(growsPast([...line.slice(0, 2), snap(70, 10)], history)).toBe(false)
+    // Grown on, or another way from an earlier step, there is.
+    expect(growsPast(line, history)).toBe(true)
+    expect(growsPast([line[0], snap(50, 10)], history)).toBe(true)
   })
 })
