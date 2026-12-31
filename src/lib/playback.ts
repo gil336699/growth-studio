@@ -19,6 +19,16 @@ export function keepSnapshots(snaps: Snap[]): Snap[] {
   }
   return snaps
 }
+// Puts a snapshot on the timeline, in place of the one at the same step. What was painted, or a layer or preset changed,
+// while growth stood at a snapshot is part of the model at that step too.
+export function putSnapshot(snaps: Snap[], snap: Snap): Snap[] {
+  const at = snaps.findIndex(s => s.mark.step >= snap.mark.step)
+  if (at < 0) return [...snaps, snap]
+  return [...snaps.slice(0, at), snap, ...snaps.slice(at + (snaps[at].mark.step === snap.mark.step ? 1 : 0))]
+}
+export const hasSnapshotAt = (snaps: Snap[], step: number) => snaps.some(snap => snap.mark.step === step)
+// The timeline of a variant grown from step `from`: what led there, then the variant. Later snapshots are of another growth.
+export const variantTimeline = (snaps: Snap[], from: number, snap: Snap): Snap[] => [...snaps.filter(s => s.mark.step <= from), snap]
 // Settings that can change while playback runs.
 export type PlayConfig = { stepsPerUpdate: number; relaxing: boolean; every: number; stopAt: StopAt; phases: Phase[] }
 

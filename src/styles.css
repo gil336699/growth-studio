@@ -359,6 +359,8 @@ button.term:active:not(:disabled) { transform: none; }
 .quick-start ol { display: grid; gap: 6px; margin: 0; padding-left: 18px; color: var(--label-2); }
 .quick-start b { color: var(--label); font-weight: 600; }
 .quick-start p { margin: 10px 0 12px; color: var(--label-2); }
+/* On touch screens no line about hovering stands between the steps and the button. */
+.quick-start ol + button { margin-top: 12px; }
 .quick-start button { width: 100%; min-height: 34px; }
 
 /* Timeline dock: playback, scrubbing, and phases. */

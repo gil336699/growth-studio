@@ -9,19 +9,24 @@ import type { DiskSession } from '../lib/diskSession'
 type Mechanics = typeof DISK_DEFAULTS
 type Result = { value: number; label: string; done: number; snapshot?: DiskSnapshot; strain?: number; error?: string }
 
-export function Variants({ disk, source, mechanics, mmPerUnit, layers, onUse }: {
+export function Variants({ disk, model, source, mechanics, mmPerUnit, layers, onUse }: {
   disk: DiskSession
+  // Changes with the model: variants belong to the one they grew from.
+  model: number
   source: { positions: Float32Array; indices: Uint32Array } | null
   mechanics: Mechanics
   // Real millimeters in one of the solver's units, for the settings whose sliders are in mm.
   mmPerUnit: number
   layers: GrowthLayer[]
-  onUse: (snapshot: DiskSnapshot, mechanics: Mechanics, layers: GrowthLayer[]) => void
+  // from: the step they grew from.
+  onUse: (snapshot: DiskSnapshot, mechanics: Mechanics, layers: GrowthLayer[], from: number) => void
 }) {
   const [parameter, setParameter] = useState<Varied>('width')
   const [steps, setSteps] = useState(200)
   const [results, setResults] = useState<Result[]>([])
-  const [settings, setSettings] = useState<{ mechanics: Mechanics; layers: GrowthLayer[] }[]>([])
+  const [settings, setSettings] = useState<{ mechanics: Mechanics; layers: GrowthLayer[]; from: number }[]>([])
+  const [shownModel, setShownModel] = useState(model)
+  if (shownModel !== model) { setShownModel(model); setResults([]) }
   const workers = useRef<Worker[]>([])
   const canvases = useRef<(HTMLCanvasElement | null)[]>([])
   const rimLayers = layers.filter(layer => layer.kind === 'rim')
@@ -30,7 +35,8 @@ export function Variants({ disk, source, mechanics, mmPerUnit, layers, onUse }: 
   const effective: Varied = unavailable(parameter) ? 'bending' : parameter
   const base = effective === 'width' ? rimLayers[0]?.kind === 'rim' ? rimLayers[0].width : 0.16 : mechanics[effective]
   const running = results.some(result => !result.snapshot && !result.error)
-  useEffect(() => () => workers.current.forEach(worker => worker.terminate()), [])
+  const modelNow = useRef(model)
+  useEffect(() => { modelNow.current = model; return () => workers.current.forEach(worker => worker.terminate()) }, [model])
   useEffect(() => {
     results.forEach((result, i) => {
       const canvas = canvases.current[i]
@@ -40,7 +46,8 @@ export function Variants({ disk, source, mechanics, mmPerUnit, layers, onUse }: 
 
   const run = async () => {
     workers.current.forEach(worker => worker.terminate())
-    const { snapshot } = await disk.requestSnap()
+    const { snapshot, mark } = await disk.requestSnap()
+    if (modelNow.current !== model) return
     const variants = variantValues(effective, base).map(value => {
       // Every rim layer changes in the same proportion as the first, whose width is the one shown.
       const nextLayers = effective === 'width'
@@ -49,7 +56,7 @@ export function Variants({ disk, source, mechanics, mmPerUnit, layers, onUse }: 
       const nextMechanics = effective === 'width' ? mechanics : { ...mechanics, [effective]: value }
       return { value, layers: nextLayers, mechanics: nextMechanics }
     })
-    setSettings(variants.map(({ mechanics, layers }) => ({ mechanics, layers })))
+    setSettings(variants.map(({ mechanics, layers }) => ({ mechanics, layers, from: mark.step })))
     setResults(variants.map(({ value }) => ({ value, label: VARIED[effective].format(value, mmPerUnit), done: 0 })))
     workers.current = variants.map((variant, id) => {
       const worker = new Worker(new URL('../lib/variants.worker.ts', import.meta.url), { type: 'module' })
@@ -90,7 +97,7 @@ export function Variants({ disk, source, mechanics, mmPerUnit, layers, onUse }: 
         <figcaption>
           <span>{result.label}</span>
           {result.error ? <small role="alert">{result.error}</small>
-            : result.snapshot ? <button type="button" data-tip="Continue from this variant, with its settings." onClick={() => onUse(result.snapshot!, settings[i].mechanics, settings[i].layers)}>Use</button>
+            : result.snapshot ? <button type="button" data-tip="Continue from this variant, with its settings." onClick={() => onUse(result.snapshot!, settings[i].mechanics, settings[i].layers, settings[i].from)}>Use</button>
               : <small>{Math.round(result.done / steps * 100)}%</small>}
         </figcaption>
       </figure>)}

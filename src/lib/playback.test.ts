@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { keepSnapshots, type Snap } from './playback'
+import { hasSnapshotAt, keepSnapshots, putSnapshot, variantTimeline, type Snap } from './playback'
 
 const snap = (step: number, vertices: number) => ({ mark: { step, strain: 0, size: 1 }, snapshot: { positions: { length: vertices * 3 } } }) as unknown as Snap
 // The timeline as playback fills it: a snapshot every 50 steps, on a mesh with this many vertices then.
@@ -36,5 +36,27 @@ describe('how many snapshots the timeline keeps', () => {
   it('always keeps the first and the last, however big', () => {
     expect(steps(keepSnapshots([snap(0, 1_500_000), snap(50, 1_500_000)]))).toEqual([0, 50])
     expect(steps(keepSnapshots([snap(0, 1_500_000), snap(50, 1_500_000), snap(100, 1_500_000)]))).toEqual([0, 100])
+  })
+})
+
+describe('what the timeline keeps when the model changes while it stands still', () => {
+  const line = [0, 50, 100].map(step => snap(step, 10))
+  it('puts a changed model in place of the snapshot at its step, once', () => {
+    const painted = snap(0, 11), after = putSnapshot(line, painted)
+    expect(steps(after)).toEqual([0, 50, 100])
+    expect(after[0]).toBe(painted)
+    expect(putSnapshot(after, painted)).toEqual(after)
+    expect(line[0]).not.toBe(painted)
+  })
+  it('puts one between or after the others in the order of the steps', () => {
+    expect(steps(putSnapshot(line, snap(137, 10)))).toEqual([0, 50, 100, 137])
+    expect(steps(putSnapshot(line, snap(70, 10)))).toEqual([0, 50, 70, 100])
+    expect(hasSnapshotAt(line, 50)).toBe(true)
+    expect(hasSnapshotAt(line, 137)).toBe(false)
+  })
+  it('leaves out what grew after the step a variant grew from', () => {
+    // Grown on to step 100 while the variants, from step 0, grew to 200: those steps don't lead to the variant.
+    expect(steps(variantTimeline(line, 0, snap(200, 10)))).toEqual([0, 200])
+    expect(steps(variantTimeline(line, 100, snap(300, 10)))).toEqual([0, 50, 100, 300])
   })
 })

@@ -225,20 +225,22 @@ export function valueNoise(x: number, y: number, z: number, seed: number) {
 const finite = (value: unknown, min = -1e9, max = 1e9) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
 const vec = (value: unknown) => Array.isArray(value) && value.length === 3 && value.every(c => finite(c))
 
-// Validate layers read from a project file.
+// A timeline step typed into the page can be any whole number.
+const atStep = (value: unknown) => finite(value, 0, Number.MAX_SAFE_INTEGER)
+// Validate layers read from a project file. The page sets no limit on how many there are, so neither does this.
 export function validLayers(value: unknown): value is GrowthLayer[] {
-  if (!Array.isArray(value) || value.length > 32) return false
+  if (!Array.isArray(value)) return false
   return value.every(layer => {
     if (!layer || typeof layer.id !== 'string' || typeof layer.name !== 'string' || typeof layer.visible !== 'boolean'
-      || !finite(layer.strength, 0, 1) || !layer.timing || !finite(layer.timing.start, 0)
-      || !(layer.timing.end === null || finite(layer.timing.end, 0))
-      || !Array.isArray(layer.timing.keys) || !layer.timing.keys.every((key: { step: unknown; value: unknown }) => finite(key.step, 0) && finite(key.value, 0, 1))) return false
+      || !finite(layer.strength, 0, 1) || !layer.timing || !atStep(layer.timing.start)
+      || !(layer.timing.end === null || atStep(layer.timing.end))
+      || !Array.isArray(layer.timing.keys) || !layer.timing.keys.every((key: { step: unknown; value: unknown }) => atStep(key.step) && finite(key.value, 0, 1))) return false
     const falloff = (f: unknown) => f === 'linear' || f === 'soft'
     switch (layer.kind) {
       case 'rim': return (layer.rim === 'all' || (Number.isInteger(layer.rim) && layer.rim >= 0)) && finite(layer.width, 0.01, 2)
         && Number.isInteger(layer.lobes) && layer.lobes >= 0 && layer.lobes <= 24 && finite(layer.phase, -360, 360) && falloff(layer.falloff)
       case 'point': return vec(layer.center) && finite(layer.radius, 0.005, 2) && falloff(layer.falloff)
-      case 'line': return Array.isArray(layer.points) && layer.points.length <= 256 && layer.points.every(vec) && finite(layer.radius, 0.005, 2) && falloff(layer.falloff)
+      case 'line': return Array.isArray(layer.points) && layer.points.every(vec) && finite(layer.radius, 0.005, 2) && falloff(layer.falloff)
       case 'height': return finite(layer.low, 0, 1) && finite(layer.high, 0, 1)
       case 'noise': return finite(layer.scale, 0.01, 10) && finite(layer.seed, 0, 1e6)
       case 'paint': case 'surface': return true

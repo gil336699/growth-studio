@@ -14,7 +14,7 @@ import { ViewportBars } from './components/ViewportBars'
 import { BRUSH_TOOLS, rimName, type Tool } from './lib/tools'
 import { useMediaQuery } from './lib/useMediaQuery'
 import { createDiskSession, type DiskSession } from './lib/diskSession'
-import { keepSnapshots, type PlayConfig, type Snap } from './lib/playback'
+import { hasSnapshotAt, keepSnapshots, putSnapshot, variantTimeline, type PlayConfig, type Snap } from './lib/playback'
 import {
   BRUSH_DEFAULTS, deserializeDiskProject, serializeDiskProject, STOP_DEFAULTS, THICKNESS_DEFAULTS,
   type BrushSettings, type DiskView, type Overlay, type Phase, type StopAt, type Thickness,
@@ -134,6 +134,8 @@ const SHORTCUTS: [string, string][] = [
 export function App() {
   const [disk, setDisk] = useState<DiskSession>(() => createDiskSession(createGrowingDisk(), { source: null }))
   const [tick, setTick] = useState(0)
+  // A number for each model started or opened, so variants of the last one don't stay to be used on this one.
+  const [model, setModel] = useState(0)
   const touchScreen = useMediaQuery('(pointer: coarse)')
   const [running, setRunning] = useState(false)
   const [manualQueue, setManualQueue] = useState(0)
@@ -182,7 +184,9 @@ export function App() {
   const [viewing, setViewing] = useState<number | null>(null)
   const [every, setEvery] = useState(50)
   const [edits, setEdits] = useState(0)
-  const [savedPoint, setSavedPoint] = useState({ step: 0, edits: 0 })
+  // Settings changed, apart from the edits above: a new surface keeps most of them, so replacing the model doesn't lose them.
+  const [tuned, setTuned] = useState(0)
+  const [savedPoint, setSavedPoint] = useState({ step: 0, edits: 0, tuned: 0 })
   // What was last said beside the playback buttons, and whether what to do next goes after it. That is worked out as it's
   // shown, since it changes while the text stands: once Grow anyway is chosen, say.
   const [said, setSaid] = useState<{ text: string; next: 'play' | 'phases' | null }>({ text: '', next: null })
@@ -208,16 +212,18 @@ export function App() {
 
   const step = disk.clock
   const rims = disk.openRims
-  const unsaved = step !== savedPoint.step || edits !== savedPoint.edits
+  const unsavedModel = step !== savedPoint.step || edits !== savedPoint.edits, unsaved = unsavedModel || tuned !== savedPoint.tuned
   // Grown at all, including when looking back at an earlier step: changing Fold size then keeps the timeline.
   const grown = step > 0 || snapshots.some(snap => snap.mark.step > 0)
   // Actions that replace the current design ask first in an in-app dialog; browser confirm dialogs can be blocked.
   const [pending, setPending] = useState<{ title: string; confirm: string; run: () => void } | null>(null)
-  const guard = (title: string, confirm: string, run: () => void) => {
-    if (unsaved) setPending({ title, confirm, run })
+  // replaces: whether the settings go too, as with the brain's recipe or another project.
+  const guard = (title: string, confirm: string, run: () => void, replaces = false) => {
+    if (replaces ? unsaved : unsavedModel) setPending({ title, confirm, run })
     else run()
   }
   const touch = () => setEdits(value => value + 1)
+  const tune = () => setTuned(value => value + 1)
   // Closing the tab, reloading or going back would lose unsaved work too. There only the browser can ask.
   useEffect(() => {
     if (!unsaved) return
@@ -450,11 +456,16 @@ export function App() {
     touch()
   }, [disk])
   // Build on the latest settings so two quick changes in a row both apply.
-  const change = (key: keyof Mechanics, value: number) => setMechanics(current => {
-    const settings = { ...current, [key]: value }
-    disk.setMechanics(settings)
-    return settings
-  })
+  const change = (key: keyof Mechanics, value: number) => {
+    tune()
+    setMechanics(current => {
+      const settings = { ...current, [key]: value }
+      disk.setMechanics(settings)
+      return settings
+    })
+  }
+  const chooseStop = (stop: StopAt) => { tune(); setStopAt(stop) }
+  const chooseMode = (relax: boolean) => { if (relax !== relaxing) tune(); setRelaxing(relax) }
   // A hold switched by hand: what the status said about it no longer holds.
   const changeHold = (key: 'holdStill' | 'holdBottom', on: boolean) => { change(key, on ? 1 : 0); setNotice('') }
   // The same file from another moment, such as an earlier snapshot. Grow anyway was an answer about the file, so it holds.
@@ -465,12 +476,14 @@ export function App() {
     setLayersState(next.layers)
     setSelectedLayerId(current => next.layers.some(layer => layer.id === current) ? current : next.layers[0]?.id ?? null)
     setPreviewRim(null)
-    if (!keepTimeline) { setSnapshots([next.snapNow()]); setViewing(null) }
+    if (!keepTimeline) { setSnapshots([next.snapNow()]); setViewing(null); setModel(value => value + 1) }
     setTick(value => value + 1)
   }
   // Redraw when the simulation worker sends a frame, and end the worker when the model is replaced.
   useEffect(() => disk.subscribe(() => setTick(value => value + 1)), [disk])
   useEffect(() => () => disk.release(), [disk])
+  const diskNow = useRef(disk)
+  useEffect(() => { diskNow.current = disk }, [disk])
   const stopPlayback = () => {
     setRunning(false)
     setManualQueue(0)
@@ -528,7 +541,7 @@ export function App() {
     const settings = { ...from, budgetScale: Math.min(MAX_BUDGET_SCALE, Math.max(1, (prepared / from.remeshLength) ** 2)) }
     setMechanics(settings)
     adopt(sameFile(freshSurface(source, layers, settings)))
-    setSavedPoint({ step: 0, edits })
+    setSavedPoint({ step: 0, edits, tuned })
     setNotice('')
     setExportStatus('')
     setProjectStatus('')
@@ -568,7 +581,7 @@ export function App() {
     setExportStatus('')
     setProjectError('')
     setProjectStatus('')
-    setSavedPoint({ step: 0, edits })
+    setSavedPoint({ step: 0, edits, tuned })
     const held = settings.holdBottom > 0 && heldBottom(fresh, BED_MM / (source?.scale ?? 1))
     return held ? ` ${HELD_NOW[held]}` : ''
   }
@@ -603,7 +616,7 @@ export function App() {
     setExportStatus('')
     setProjectError('')
     setProjectStatus('')
-    setSavedPoint({ step: 0, edits })
+    setSavedPoint({ step: 0, edits, tuned })
     return `${settings.holdStill > 0 ? ` ${HELD}` : ''}${source.prepared ? ' Fold size sets its split length.' : ''}`
   }
   // An uploaded STL or OBJ, or a mesh sent from Remesh Studio (given as a binary STL), all through the same checks. A
@@ -745,7 +758,7 @@ export function App() {
     if (size === foldNow) return
     const label = FOLD_SIZES[size].label
     if (!grown && input?.brain) {
-      guard(`Load the built-in brain with ${label.toLowerCase()} folds?`, 'Load', () => void loadBrain(size, true))
+      guard(`Load the built-in brain with ${label.toLowerCase()} folds?`, 'Load', () => void loadBrain(size, true), true)
       return
     }
     setMechanics(current => {
@@ -808,7 +821,7 @@ export function App() {
       prepared: preparedEdge.current,
     })
     const filename = `${snapshotName}.growthstudio.json`
-    const saved = { step, edits }
+    const saved = { step, edits, tuned }
     const result = await saveFile(filename, json, 'application/json', 'Growth Studio project')
     setProjectError('')
     setProjectStatus(saveMessage(result, filename))
@@ -867,7 +880,7 @@ export function App() {
       showImportError('')
       setExportStatus('')
       setNotice('')
-      setSavedPoint({ step: restored.clock, edits })
+      setSavedPoint({ step: restored.clock, edits, tuned })
       setProjectStatus(`Opened ${file.name}.`)
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'It could not be opened.'
@@ -885,18 +898,24 @@ export function App() {
   }
   // What was said about the shape before no longer holds once it grows on or another snapshot is shown.
   const clearMessages = () => { setNotice(''); setExportStatus('') }
+  // The snapshot shown last, to leave it as it is unless something was painted or changed on it.
+  const lookedAt = useRef<{ disk: DiskSession; edits: number } | null>(null)
   const scrub = async (index: number | null) => {
-    // Leaving the live shape keeps it as the newest snapshot, so scrubbing back to the end loses nothing.
+    // Leaving the live shape keeps it as the newest snapshot, so scrubbing back to the end loses nothing. Leaving an
+    // earlier one keeps what was painted or changed there.
     let list = snapshots
-    if (viewing === null && snapshots.at(-1)?.mark.step !== step) {
+    const untouched = lookedAt.current?.disk === disk && lookedAt.current.edits === edits
+    if (!untouched && (viewing === null || hasSnapshotAt(snapshots, step))) {
+      const left = await disk.requestSnap()
       // Not thinned here, which would move the snapshot asked for to another index.
-      list = [...snapshots, await disk.requestSnap()]
-      setSnapshots(list)
+      list = putSnapshot(snapshots, left)
+      setSnapshots(current => putSnapshot(current, left))
     }
     const target = index ?? list.length - 1
     const snap = list[target]
     if (!snap) return
     const restored = createDiskSession(createGrowingDisk(input ?? undefined, mechanics.remeshLength, snap.snapshot), { source: input, mechanics })
+    lookedAt.current = { disk: restored, edits }
     adopt(sameFile(restored), true)
     setViewing(index)
     clearMessages()
@@ -906,20 +925,32 @@ export function App() {
     const snap = await disk.requestSnap()
     setSnapshots(current => keepSnapshots([...current.filter(s => s.mark.step !== snap.mark.step), snap]))
   }
+  // The snapshot growth starts from, with what was painted or changed since it was taken. Asked for before the first step.
+  const keepStart = () => {
+    if (!hasSnapshotAt(snapshots, step)) return
+    const from = disk
+    void disk.requestSnap().then(snap => {
+      // Another model may have been opened since.
+      if (diskNow.current === from) setSnapshots(current => hasSnapshotAt(current, snap.mark.step) ? putSnapshot(current, snap) : current)
+    })
+  }
   const play = () => {
     branchIfViewingPast()
+    keepStart()
     clearMessages()
     if (showQuickStart) closeQuickStart()
     setRunning(true)
   }
   const stepOnce = () => {
     branchIfViewingPast()
+    keepStart()
     clearMessages()
     setManualQueue(manualSteps)
   }
   const runPhases = () => {
     if (!phases.length) return
     branchIfViewingPast()
+    keepStart()
     phaseRun.current = true
     setPhaseIndex(0)
     clearMessages()
@@ -1024,7 +1055,7 @@ export function App() {
     const held = (bottom || (input && next.made.holdBottom > 0)) && heldBottom({ rest: shown.rest, positions: shown.positions, indices: shown.indices, field: grown ? null : shown.field }, BED_MM / mmPerUnit)
     setNotice(`Applied ${preset.name}.${held ? ` ${HELD_NOW[held]}` : ''}`, built.phases ? 'phases' : 'play')
   }
-  const useVariant = (snapshot: DiskSnapshot, variantMechanics: Mechanics, variantLayers: GrowthLayer[]) => {
+  const useVariant = (snapshot: DiskSnapshot, variantMechanics: Mechanics, variantLayers: GrowthLayer[], from: number) => {
     stopPlayback()
     branchIfViewingPast()
     const grown = createGrowingDisk(input ?? undefined, variantMechanics.remeshLength, snapshot)
@@ -1033,7 +1064,7 @@ export function App() {
     setMechanics(variantMechanics)
     adopt(next, true)
     const snap = next.snapNow()
-    setSnapshots(current => keepSnapshots([...current.filter(s => s.mark.step < snap.mark.step), snap]))
+    setSnapshots(current => keepSnapshots(variantTimeline(current, from, snap)))
     touch()
     clearMessages()
     setNotice('Continuing from the chosen variant.')
@@ -1193,7 +1224,7 @@ export function App() {
           <button type="button" disabled={loading || !input} data-tip={input ? 'Go back to the flat default disk, an open sheet that grows from its rim.' : 'You are already using the default disk.'}
             onClick={() => guard('Switch to the default disk?', 'Discard and switch', switchToDefaultDisk)}>Default disk</button>
           <button type="button" disabled={loading} data-tip="Start from the built-in brain: a smooth, unfolded brain made from an MRI scan, ready to fold with Brain folds."
-            onClick={() => guard('Load the built-in brain?', 'Discard and load', () => void loadBrain(foldChoice))}>Built-in brain</button>
+            onClick={() => guard('Load the built-in brain?', 'Discard and load', () => void loadBrain(foldChoice), true)}>Built-in brain</button>
         </div>
         <div className="button-row one start-row">
           <button type="button" disabled={loading} data-tip="Load an STL or OBJ in millimeters, used as it is. An open surface, such as a vase, grows from its rims. A closed shape grows over its whole surface, like a brain, and keeps its walls and edges. An OBJ from Remesh Studio keeps its even triangles and split length."
@@ -1228,8 +1259,8 @@ export function App() {
       <TabPanel idBase="design" id="simulation" value={leftTab}>
         <section><h2>Growth</h2>
           <div className="button-row" role="group" aria-label="Simulation mode">
-            <button type="button" aria-pressed={!relaxing} disabled={Boolean(manualQueue)} data-tip={manualQueue ? STOP_FIRST : 'Add growth every step.'} onClick={() => setRelaxing(false)}>Grow</button>
-            <button type="button" aria-pressed={relaxing} disabled={Boolean(manualQueue)} data-tip={manualQueue ? STOP_FIRST : 'Let the shape settle and smooth out without adding growth.'} onClick={() => setRelaxing(true)}>Relax only</button>
+            <button type="button" aria-pressed={!relaxing} disabled={Boolean(manualQueue)} data-tip={manualQueue ? STOP_FIRST : 'Add growth every step.'} onClick={() => chooseMode(false)}>Grow</button>
+            <button type="button" aria-pressed={relaxing} disabled={Boolean(manualQueue)} data-tip={manualQueue ? STOP_FIRST : 'Let the shape settle and smooth out without adding growth.'} onClick={() => chooseMode(true)}>Relax only</button>
           </div>
           <Slider label="Growth rate" value={mechanics.growthRate} display={`${(mechanics.growthRate * 100).toFixed(2)}% ${mechanics.compoundGrowth ? 'of size ' : ''}/ step`}
             min={0} max={0.008} step={0.0005} title="How much the growth field expands each step. Higher grows faster; lower folds more evenly. Zero pauses growth." onChange={value => change('growthRate', value)} />
@@ -1242,17 +1273,17 @@ export function App() {
           <label data-tip="Pause playback automatically when the form reaches a size, a strain, or a timeline step.">Stop at
             <select value={stopAt.kind} onChange={event => {
               const kind = event.currentTarget.value as StopAt['kind']
-              setStopAt({ kind, value: kind === 'size' ? 2 : kind === 'step' ? Math.max(100, step + 500) : kind === 'strain' ? 3 : 0 })
+              chooseStop({ kind, value: kind === 'size' ? 2 : kind === 'step' ? Math.max(100, step + 500) : kind === 'strain' ? 3 : 0 })
             }}>
               <option value="none">Never</option><option value="size">Size</option><option value="strain">Target strain</option><option value="step">Step</option>
             </select>
           </label>
           {stopAt.kind === 'size' && <Slider label="Stop at size" value={stopAt.value} display={`${stopAt.value.toFixed(2)}×`} min={1.05} max={5} step={0.05}
-            title="Stop when the form is this many times its starting size." onChange={value => setStopAt({ kind: 'size', value })} />}
+            title="Stop when the form is this many times its starting size." onChange={value => chooseStop({ kind: 'size', value })} />}
           {stopAt.kind === 'strain' && <Slider label="Stop at strain" value={stopAt.value} display={percent(stopAt.value)} min={0.1} max={10} step={0.1}
-            title="Stop when a spot at full strength reaches this strain." onChange={value => setStopAt({ kind: 'strain', value })} />}
+            title="Stop when a spot at full strength reaches this strain." onChange={value => chooseStop({ kind: 'strain', value })} />}
           {stopAt.kind === 'step' && <label data-tip="Stop when the timeline reaches this step.">Stop at step<NumberField min={1} step="50" value={stopAt.value}
-            onValue={value => setStopAt({ kind: 'step', value: value ?? 1 })} /></label>}
+            onValue={value => chooseStop({ kind: 'step', value: value ?? 1 })} /></label>}
         </section>
 
         <section><details open={coreOpen} onToggle={event => setCoreOpen(event.currentTarget.open)}>
@@ -1325,7 +1356,7 @@ export function App() {
         canEdges={canEdges} edgesHint={tool !== 'edges' ? null : borders && !borders.sharp.length && !borders.smooth.length ? 'This shape has no designed edges to choose.'
           : `${edgeChoices.length ? `${edgeChoices.length} ${edgeChoices.length === 1 ? 'loop' : 'loops'} chosen. ` : ''}${touchScreen ? 'Tap an edge to add its loop, or tap it again to remove it' : 'Click an edge to choose its loop · Shift-click adds · Option-click removes'}`}
         onTool={setTool} onBrush={setBrush} onUndo={undoStroke} onOverlay={chooseOverlay} onView={chooseView} onGhost={setGhost}
-        printAngle={printAngle} printReadout={printReadout} changing={active} onPrintAngle={setPrintAngle} onBelow={() => setBelowKey(k => k + 1)}
+        printAngle={printAngle} printReadout={printReadout} changing={active} onPrintAngle={angle => { tune(); setPrintAngle(angle) }} onBelow={() => setBelowKey(k => k + 1)}
         onFrame={frame} />
       {showQuickStart && <section className="quick-start glass" aria-labelledby="quick-start-title">
         <h2 id="quick-start-title">Quick start</h2>
@@ -1416,7 +1447,12 @@ export function App() {
           </div>
           <p className="hint">Presets replace layers and growth settings. The current shape is kept.</p>
         </section>
-        <Variants disk={disk} source={input} mechanics={mechanics} mmPerUnit={mmPerUnit} layers={layers} onUse={useVariant} />
+        <Variants disk={disk} model={model} source={input} mechanics={mechanics} mmPerUnit={mmPerUnit} layers={layers} onUse={(snapshot, settings, variantLayers, from) => {
+          // Growth past the step the variants grew from goes, so it asks first.
+          const use = () => useVariant(snapshot, settings, variantLayers, from)
+          if (Math.max(step, snapshots.at(-1)?.mark.step ?? 0) > from) guard('Continue from this variant?', 'Discard and continue', use)
+          else use()
+        }} />
       </TabPanel>
       <TabPanel idBase="output" id="file" value={rightTab}>
         <section><h2>Project</h2>
@@ -1430,7 +1466,7 @@ export function App() {
             <button disabled={loading || active} data-key="⌘S" onClick={() => void saveProject()}
               data-tip={active ? 'Stop the simulation to save.' : 'Save the shape, layers, and settings as an editable project file.'}>Save project</button>
             <button disabled={loading || active} data-tip={active ? 'Stop the simulation to open a project.' : 'Open a saved .growthstudio.json project. Growth Lab projects open too.'}
-              onClick={() => guard('Open another project?', 'Discard and open', () => projectRef.current?.click())}>Open project</button>
+              onClick={() => guard('Open another project?', 'Discard and open', () => projectRef.current?.click(), true)}>Open project</button>
           </div>
           {active && <p className="hint">Stop the simulation to save, open, or export.</p>}
           {projectStatus && <p className="hint" role="status">{projectStatus}</p>}
@@ -1439,7 +1475,7 @@ export function App() {
         <section><h2>Export mesh</h2>
           {input && <>
             <label data-tip="Move the exported mesh to the origin instead of keeping its position from the STL."><span>Center exported mesh <input type="checkbox" checked={centerExport}
-              onChange={event => { setCenterExport(event.currentTarget.checked); setExportStatus('') }} /></span></label>
+              onChange={event => { tune(); setCenterExport(event.currentTarget.checked); setExportStatus('') }} /></span></label>
             <p className="hint">{input.brain?.builtin ? 'The built-in brain has no file coordinates of its own. Center it to put it on the origin.'
               : input.sourceCenter ? 'Exports keep the STL coordinates unless you center the mesh.'
                 : 'This project predates coordinate preservation. Reimport the original STL to use its coordinates.'}</p>

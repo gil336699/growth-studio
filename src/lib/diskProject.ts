@@ -94,12 +94,13 @@ export function serializeDiskProject(project: DiskProject) {
 
 const validBrush = (brush: BrushSettings) => finite(brush.radius, 0.01, 0.6) && finite(brush.strength, 0, 1)
   && finite(brush.hardness, 0, 1) && ['off', 'mirror', 'radial'].includes(brush.symmetry) && count(brush.copies, 24) && brush.copies >= 2
-const validPhases = (phases: Phase[]) => Array.isArray(phases) && phases.length <= 32
-  && phases.every(phase => (phase.mode === 'grow' || phase.mode === 'relax') && count(phase.steps, 100_000) && phase.steps > 0)
+// As many and as long as the page lets you make them: a limit only here saved projects that couldn't be opened again.
+const validPhases = (phases: Phase[]) => Array.isArray(phases)
+  && phases.every(phase => (phase.mode === 'grow' || phase.mode === 'relax') && count(phase.steps) && phase.steps > 0)
 const validBrain = (brain: BrainInfo) => typeof brain === 'object' && brain !== null && typeof brain.builtin === 'boolean'
   && ['fine', 'medium', 'broad'].includes(brain.foldSize)
   && (brain.smoothing === undefined || ['light', 'medium', 'strong'].includes(brain.smoothing))
-const validStop = (stop: StopAt) => ['none', 'size', 'step', 'strain'].includes(stop.kind) && finite(stop.value, 0, 1e6)
+const validStop = (stop: StopAt) => ['none', 'size', 'step', 'strain'].includes(stop.kind) && finite(stop.value, 0, Number.MAX_SAFE_INTEGER)
 const validThickness = (thickness: Thickness) => typeof thickness === 'object' && thickness !== null
   && typeof thickness.on === 'boolean' && finite(thickness.wall, 0.05, 50)
   && typeof thickness.rim === 'string' && Object.hasOwn(RIM_ROUNDNESS, thickness.rim)

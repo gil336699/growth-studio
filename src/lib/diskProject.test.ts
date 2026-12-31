@@ -275,3 +275,16 @@ it('says what is wrong with a file it can’t open, and what to do', () => {
   ]
   for (const damage of damages) expect(changed(damage), String(damage)).toBe(damaged)
 })
+
+it('opens a project with as many and as large values as the page lets you set', () => {
+  const disk = createGrowingDisk(), many = <T>(count: number, make: (i: number) => T) => Array.from({ length: count }, (_, i) => make(i))
+  const line = createLayer('line', { points: many(300, i => [i / 300, 0, 0]) })
+  const late = createLayer('rim', { timing: { start: 2e9, end: 3e9, keys: [{ step: 2.5e9, value: 1 }] } })
+  disk.setLayers([line, late, ...many(40, () => createLayer('noise')), createLayer('paint')])
+  const phases = [{ mode: 'grow' as const, steps: 150_000 }, ...many(40, () => ({ mode: 'relax' as const, steps: 10 }))]
+  const stopAt = { kind: 'step' as const, value: 2_000_000 }
+  const opened = deserializeDiskProject(serializeDiskProject({ source: null, disk: disk.snapshot(), mechanics: DISK_DEFAULTS, revision: 0, ...settings, phases, stopAt }))
+  expect(opened.phases).toEqual(phases)
+  expect(opened.stopAt).toEqual(stopAt)
+  expect(opened.disk.layers).toEqual(disk.layers)
+})
